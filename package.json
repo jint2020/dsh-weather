@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-weather",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "DSH 天气插件：支持心知天气 / 高德 / OpenWeather 三家 API，左下角即时天气预览与天气看板。",
   "type": "module",

@@ -415,6 +415,11 @@ window.__ModuleLoader__.load({
 @media (prefers-reduced-motion: reduce) { .dshw-preview, .dshw-scrim, .dshw-dialog, .dshw-spin { transition: none; animation: none; } }
 `
 
+    /**
+     * The plugin stylesheet. The preview, rail, panel, dialog and settings page can
+     * each be mounted independently, so every one of them renders this element;
+     * identical blocks are harmless and React dedupes by `key` within one list.
+     */
     const Styles = () => h('style', { key: 'dshw-styles', 'data-dshw': 'styles' }, CSS)
 
     // ---------------------------------------------------------------------------
@@ -524,10 +529,12 @@ window.__ModuleLoader__.load({
       const label = weather ? `${t('title')}：${weather.locationName} ${fmtUnit(weather.current.temperature, unit)} ${weather.current.text}` : `${t('title')}：${snapshot.error?.notConfigured ? t('notConfigured') : (snapshot.error ? t('error') : t('loading'))}`
 
       if (wide === false) {
-        return h('button', { type: 'button', className: 'dshw-rail', title: label, onClick: openDashboard, 'aria-label': label },
-          weather ? null : h('span', { className: 'dshw-rail-alert', 'aria-hidden': true }),
-          h(WeatherIcon, { kind: weather ? kindOf(weather.current) : 'cloudy', size: 22 }),
-          weather ? h('span', { className: 'dshw-rail-temp' }, fmtUnit(weather.current.temperature, unit)) : null)
+        return h(React.Fragment, null,
+          h(Styles, { key: 'styles' }),
+          h('button', { type: 'button', className: 'dshw-rail', title: label, onClick: openDashboard, 'aria-label': label },
+            weather ? null : h('span', { className: 'dshw-rail-alert', 'aria-hidden': true }),
+            h(WeatherIcon, { kind: weather ? kindOf(weather.current) : 'cloudy', size: 22 }),
+            weather ? h('span', { className: 'dshw-rail-temp' }, fmtUnit(weather.current.temperature, unit)) : null))
       }
 
       let body
@@ -559,6 +566,7 @@ window.__ModuleLoader__.load({
         ]
       }
       return h(React.Fragment, null,
+        h(Styles, { key: 'styles' }),
         h('button', { type: 'button', className: 'dshw-preview', onClick: openDashboard, 'aria-label': label }, body),
         dialog ? h(DashboardDialog, { key: 'dialog', t, lang, store, origin: dialog.origin, onClose: () => ui.closeDialog(), openSettings, unit, setUnit, city, setCity }) : null)
     }
