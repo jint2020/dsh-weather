@@ -53,8 +53,23 @@ test('client slots render with the plugin stylesheet', () => {
   })
   
 
+  // A configured status so appearance/card-size/city settings are exercised.
+  const status = {
+    provider: 'openweather', location: '杭州', cities: ['杭州', '上海'], appearance: 'dark',
+    cardWidth: 260, cardHeight: 200, refreshMinutes: 15, ready: true, missing: [],
+  }
+  const weather = {
+    provider: 'openweather', locationName: '杭州', observedAt: '2026-12-14T09:00:00.000Z',
+    current: { temperature: 5, text: '阴', code: '804', humidity: 70 },
+    hourly: [{ time: '23:00', temperature: 5, text: '阴', code: '804' }],
+    daily: [{ date: '2026-12-14', textDay: '阴', textNight: '多云', high: 6, low: 3 }],
+    attribution: 'OpenWeather',
+  }
+  const store = { getSnapshot: () => ({ status, weather, loading: false }), subscribe: () => () => {}, refresh: () => Promise.resolve(), invalidate: () => {} }
+  const ui = { getSnapshot: () => ({ dialog: null, unit: 'c', city: null }), subscribe: () => () => {}, setUnit: () => {}, setCity: () => {}, closeDialog: () => {} }
   const preview = regs.find((r) => r.opts.name === 'sidebar.footer.action')
-  const props = { t: (k) => k, lang: 'zh', store: {}, openDashboard: () => {}, ui: {}, ...preview.opts.inject() }
+  // inject() provides its own store/ui; override them with the fixtures above.
+  const props = { t: (k) => k, lang: 'zh', openDashboard: () => {}, ...preview.opts.inject(), store, ui }
   const tree = preview.Comp(props)
   // Expand function components to plain element trees.
   const expand = (node) => {
@@ -66,8 +81,15 @@ test('client slots render with the plugin stylesheet', () => {
   }
   const flat = JSON.stringify(expand(tree), (k, v) => (typeof v === 'symbol' ? 'Fragment' : v))
   assert.ok(flat.includes('"type":"style"'), 'the sidebar preview must emit its <style> element')
-  assert.ok(flat.includes('"className":"dshw-preview"'), 'the preview card must render')
+  assert.ok(/dshw-preview\b/.test(flat), 'the preview card must render')
   assert.ok(flat.includes('dshw-preview-hour'), 'the card CSS must reach the tree')
+
+  // Appearance: the `dark` preference must reach the card.
+  assert.ok(flat.includes('dshw-scheme-dark'), 'a dark appearance must apply the night style class')
+  assert.ok(/data-scheme"?:"?dark/.test(flat), 'the resolved scheme must be exposed on the card')
+  // Custom card size from settings.
+  assert.ok(flat.includes('"width":"260px"'), 'the configured card width must apply')
+  assert.ok(flat.includes('"height":"200px"'), 'the configured card height must apply')
 
 
 })

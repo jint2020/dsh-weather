@@ -28,6 +28,13 @@ window.__ModuleLoader__.load({
     const ENTRY_ID = 'dsh-weather'
     const API_BASE = 'dsh-weather/api/'
 
+    /** Appearance modes for the sidebar card; `auto` follows the OS scheme. */
+    const APPEARANCES = [
+      { id: 'light', label: 'appearanceLight' },
+      { id: 'dark', label: 'appearanceDark' },
+      { id: 'auto', label: 'appearanceAuto' },
+    ]
+
     const PROVIDERS = [
       { id: 'seniverse', name: '心知天气', nameEn: 'Seniverse' },
       { id: 'amap', name: '高德', nameEn: 'Amap' },
@@ -45,7 +52,17 @@ window.__ModuleLoader__.load({
       settingsDescription: '选择天气数据服务商并填写对应的 API Key。仅支持心知天气、高德与 OpenWeather。',
       provider: '数据服务商',
       location: '城市',
-      locationPlaceholder: '例如：杭州、北京、Shanghai',
+      locationPlaceholder: '例如：杭州,上海,北京（逗号分隔，第一个为默认）',
+      appearance: '外观',
+      appearanceLight: '白天',
+      appearanceDark: '夜间',
+      appearanceAuto: '跟随系统',
+      appearanceHint: '控制左下角天气卡片的外观；「跟随系统」会随操作系统在白天与夜间之间切换。',
+      cardSize: '卡片尺寸',
+      cardWidth: '卡片宽度（px）',
+      cardHeight: '卡片高度（px）',
+      cardSizeHint: '当前 {w} × {h} px，仅影响左下角预览卡片。',
+      cityHint: '用逗号分隔多个城市，第一个作为默认城市，并会同步到天气看板左上角的城市标签。',
       refreshMinutes: '自动刷新间隔（分钟）',
       seniversePublicKey: '心知天气公钥',
       seniversePrivateKey: '心知天气私钥',
@@ -124,7 +141,17 @@ window.__ModuleLoader__.load({
       settingsDescription: 'Choose a weather provider and enter its API key. Only Seniverse, Amap, and OpenWeather are supported.',
       provider: 'Provider',
       location: 'City',
-      locationPlaceholder: 'e.g. Hangzhou, Beijing, Tokyo',
+      locationPlaceholder: 'e.g. Hangzhou,Shanghai,Beijing (comma separated, first is default)',
+      appearance: 'Appearance',
+      appearanceLight: 'Light',
+      appearanceDark: 'Dark',
+      appearanceAuto: 'Follow system',
+      appearanceHint: 'Controls the sidebar weather card. Follow system switches between light and dark with the OS.',
+      cardSize: 'Card size',
+      cardWidth: 'Card width (px)',
+      cardHeight: 'Card height (px)',
+      cardSizeHint: 'Currently {w} × {h} px; affects the sidebar preview card only.',
+      cityHint: 'Separate cities with commas; the first is the default and becomes the dashboard city tabs.',
       refreshMinutes: 'Refresh interval (minutes)',
       seniversePublicKey: 'Seniverse public key',
       seniversePrivateKey: 'Seniverse private key',
@@ -293,6 +320,32 @@ window.__ModuleLoader__.load({
       }
     }
     const useUi = (ui) => useSyncExternalStore(ui.subscribe, ui.getSnapshot, ui.getSnapshot)
+
+    /**
+     * Resolve the plugin's own appearance preference to a concrete scheme.
+     * `auto` follows the OS preference, so the card matches the desktop rather than
+     * the Harness theme; `light`/`dark` pin it.
+     * @param preference 'auto' | 'light' | 'dark'
+     * @param systemDark whether the OS currently prefers dark
+     * @returns 'light' | 'dark'
+     */
+    function resolveScheme(preference, systemDark) {
+      if (preference === 'light' || preference === 'dark') return preference
+      return systemDark ? 'dark' : 'light'
+    }
+
+    /** Track `prefers-color-scheme` so `auto` follows live OS changes. */
+    function useSystemDark() {
+      const query = '(prefers-color-scheme: dark)'
+      const subscribe = useCallback((listener) => {
+        if (typeof window === 'undefined' || !window.matchMedia) return () => {}
+        const media = window.matchMedia(query)
+        media.addEventListener?.('change', listener)
+        return () => media.removeEventListener?.('change', listener)
+      }, [])
+      const get = useCallback(() => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query).matches : false), [])
+      return useSyncExternalStore(subscribe, get, () => false)
+    }
     const missingLabel = (missing, t) => joinList((missing ?? []).map((field) => t(`secretFieldNames.${field}`)), t)
 
     // ---------------------------------------------------------------------------
@@ -302,6 +355,9 @@ window.__ModuleLoader__.load({
 .dshw-style-host { display: none; }
 /* ---------- Sidebar preview card (design: blue gradient card at sidebar foot) ---------- */
 .dshw-preview { position: relative; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; margin: 0 0 6px; padding: 12px 12px 10px; border-radius: 16px; border: 1px solid rgba(255,255,255,.22); overflow: hidden; cursor: pointer; color: #fff; text-align: left; font: inherit; background: linear-gradient(135deg, #5c89c6 0%, #6a93cb 50%, #779bd2 100%); box-shadow: 0 8px 20px rgba(60, 90, 150, .22); transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s; }
+/* Night appearance: the same card on a deep-blue sky, with brighter accents. */
+.dshw-preview.dshw-scheme-dark { border-color: rgba(255,255,255,.14); background: linear-gradient(135deg, #1d2b47 0%, #24365a 55%, #2f4670 100%); box-shadow: 0 8px 20px rgba(0, 0, 0, .38); }
+.dshw-rail.dshw-scheme-dark { border-color: rgba(255,255,255,.14); background: linear-gradient(180deg, #24365a, #2f4670); }
 .dshw-preview:hover { transform: translateY(-1px) scale(1.01); box-shadow: 0 12px 26px rgba(60, 90, 150, .3); }
 .dshw-preview:active { transform: scale(.985); }
 .dshw-preview:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
@@ -527,11 +583,16 @@ window.__ModuleLoader__.load({
       const today = weather?.daily?.[0]
       const kindOf = (entry) => KIND_OF_CODE(weather.provider, entry.code, entry.text)
       const label = weather ? `${t('title')}：${weather.locationName} ${fmtUnit(weather.current.temperature, unit)} ${weather.current.text}` : `${t('title')}：${snapshot.error?.notConfigured ? t('notConfigured') : (snapshot.error ? t('error') : t('loading'))}`
+      // Appearance and card size are Host settings; `auto` follows the OS scheme live.
+      const systemDark = useSystemDark()
+      const scheme = resolveScheme(snapshot.status?.appearance ?? 'auto', systemDark)
+      const cardWidth = snapshot.status?.cardWidth ?? 216
+      const cardHeight = snapshot.status?.cardHeight ?? 184
 
       if (wide === false) {
         return h(React.Fragment, null,
           h(Styles, { key: 'styles' }),
-          h('button', { type: 'button', className: 'dshw-rail', title: label, onClick: openDashboard, 'aria-label': label },
+          h('button', { type: 'button', className: scheme === 'dark' ? 'dshw-rail dshw-scheme-dark' : 'dshw-rail', 'data-scheme': scheme, title: label, onClick: openDashboard, 'aria-label': label },
             weather ? null : h('span', { className: 'dshw-rail-alert', 'aria-hidden': true }),
             h(WeatherIcon, { kind: weather ? kindOf(weather.current) : 'cloudy', size: 22 }),
             weather ? h('span', { className: 'dshw-rail-temp' }, fmtUnit(weather.current.temperature, unit)) : null))
@@ -567,7 +628,14 @@ window.__ModuleLoader__.load({
       }
       return h(React.Fragment, null,
         h(Styles, { key: 'styles' }),
-        h('button', { type: 'button', className: 'dshw-preview', onClick: openDashboard, 'aria-label': label }, body),
+        h('button', {
+          type: 'button',
+          className: scheme === 'dark' ? 'dshw-preview dshw-scheme-dark' : 'dshw-preview',
+          style: { width: `${cardWidth}px`, height: `${cardHeight}px`, maxWidth: '100%' },
+          'data-scheme': scheme,
+          onClick: openDashboard,
+          'aria-label': label,
+        }, body),
         dialog ? h(DashboardDialog, { key: 'dialog', t, lang, store, origin: dialog.origin, onClose: () => ui.closeDialog(), openSettings, unit, setUnit, city, setCity }) : null)
     }
 
@@ -575,7 +643,17 @@ window.__ModuleLoader__.load({
     // Dashboard (design: dialog anchored at the sidebar-foot card, city tabs,
     // °C/°F toggle, hourly scroller, 10-day list, detail tiles)
     // ---------------------------------------------------------------------------
-    const CITIES = ['禅城区', '广州市', '深圳市', '北京市', '杭州市', '上海市'] // Chinese city names are what every provider resolves reliably; shown as-is in both locales
+    /**
+     * City tabs for the dashboard, from the Host `location` setting (comma separated).
+     * The first entry is the default the preview shows; the list falls back to the
+     * configured location when the setting is empty.
+     */
+    function cityListOf(status, weather) {
+      const configured = Array.isArray(status?.cities) ? status.cities.filter((name) => typeof name === 'string' && name.trim() !== '') : []
+      if (configured.length > 0) return configured
+      const fallback = weather?.locationName || status?.location
+      return fallback ? [fallback] : []
+    }
 
     /** One detail tile; a provider that omits a field shows the same em dash as an unrenderable value. */
     function DetailTile({ label, value, note }) {
@@ -609,8 +687,9 @@ window.__ModuleLoader__.load({
 
       const hero = weather ? h('div', { className: 'dshw-hero' },
         h('div', { className: 'dshw-tabs', role: 'tablist', 'aria-label': t('city') },
-          CITIES.map((name) => h('button', {
-            key: name, type: 'button', role: 'tab', className: 'dshw-tab', 'aria-selected': (snapshot.city ?? weather.locationName ?? '') === name,
+          cityListOf(snapshot.status, weather).map((name) => h('button', {
+            key: name, type: 'button', role: 'tab', className: 'dshw-tab',
+            'aria-selected': (snapshot.city ?? snapshot.status?.location ?? weather.locationName ?? '') === name,
             onClick: () => { setCity(name); void store.refresh({ force: true, location: name }) },
           }, name)),
           h('button', { type: 'button', className: 'dshw-hero-unit', onClick: () => setUnit(unit === 'c' ? 'f' : 'c'), title: t('unitToggle'), 'aria-label': t('unitToggle') }, unitLabel(t, unit)),
@@ -811,6 +890,9 @@ window.__ModuleLoader__.load({
         seniverseApiVersion: value.seniverseApiVersion ?? 'v3',
         amapSignatureEnabled: value.amapSignatureEnabled === true,
         refreshMinutes: value.refreshMinutes ?? 15,
+        appearance: value.appearance ?? 'auto',
+        cardWidth: value.cardWidth ?? 216,
+        cardHeight: value.cardHeight ?? 184,
         secrets: {},
         clear: {},
         presence: { seniversePublicKey: presence.seniverse?.publicKey, seniversePrivateKey: presence.seniverse?.privateKey, amapKey: presence.amap?.key, amapPrivateKey: presence.amap?.privateKey, openweatherKey: presence.openweather?.key },
@@ -824,11 +906,12 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setMessage(null)
         try {
-          const fields = ['provider', 'location', 'seniverseApiVersion', 'amapSignatureEnabled', 'refreshMinutes']
+          const fields = ['provider', 'location', 'seniverseApiVersion', 'amapSignatureEnabled', 'refreshMinutes', 'appearance', 'cardWidth', 'cardHeight']
+          const numeric = new Set(['refreshMinutes', 'cardWidth', 'cardHeight'])
           const ops = []
           for (const field of fields) {
-            const current = field === 'refreshMinutes' ? Number(value[field]) : value[field]
-            const nextValue = field === 'refreshMinutes' ? Number(draft[field]) : draft[field]
+            const current = numeric.has(field) ? Number(value[field]) : value[field]
+            const nextValue = numeric.has(field) ? Number(draft[field]) : draft[field]
             if (nextValue !== current && draft[field] !== undefined) ops.push({ op: 'set', path: [field], value: nextValue })
           }
           for (const field of SECRET_FIELDS) {
@@ -881,10 +964,27 @@ window.__ModuleLoader__.load({
                     }, h('span', null, h('b', null, provider.name)))))),
                 h('div', { className: 'dshw-field' },
                   h('label', { className: 'dshw-label', htmlFor: 'dshw-location' }, t('location')),
-                  h('input', { id: 'dshw-location', className: 'dshw-input', value: effective.location, placeholder: t('locationPlaceholder'), onChange: (event) => toggle('location', event.target.value) })),
+                  h('input', { id: 'dshw-location', className: 'dshw-input', value: effective.location, placeholder: t('locationPlaceholder'), onChange: (event) => toggle('location', event.target.value) }),
+                  h('p', { className: 'dshw-section-sub' }, t('cityHint'))),
                 h('div', { className: 'dshw-field' },
                   h('label', { className: 'dshw-label', htmlFor: 'dshw-refresh' }, t('refreshMinutes')),
-                  h('input', { id: 'dshw-refresh', className: 'dshw-input', type: 'number', min: 1, max: 180, value: effective.refreshMinutes, onChange: (event) => { const parsed = Number(event.target.value); if (event.target.value !== '' && Number.isFinite(parsed)) toggle('refreshMinutes', Math.min(180, Math.max(1, parsed))) } }))),
+                  h('input', { id: 'dshw-refresh', className: 'dshw-input', type: 'number', min: 1, max: 180, value: effective.refreshMinutes, onChange: (event) => { const parsed = Number(event.target.value); if (event.target.value !== '' && Number.isFinite(parsed)) toggle('refreshMinutes', Math.min(180, Math.max(1, parsed))) } })),
+                h('div', { className: 'dshw-field' },
+                  h('div', { className: 'dshw-label' }, t('appearance')),
+                  h('div', { className: 'dshw-providers', role: 'radiogroup', 'aria-label': t('appearance') },
+                    APPEARANCES.map((mode) => h('button', {
+                      key: mode.id, type: 'button', className: 'dshw-provider', role: 'radio', 'aria-checked': effective.appearance === mode.id,
+                      tabIndex: effective.appearance === mode.id ? 0 : -1,
+                      onClick: () => toggle('appearance', mode.id),
+                    }, h('span', null, h('b', null, t(mode.label)))))),
+                  h('p', { className: 'dshw-section-sub' }, t('appearanceHint'))),
+                h('div', { className: 'dshw-field' },
+                  h('div', { className: 'dshw-label' }, t('cardSize')),
+                  h('div', { className: 'dshw-input-row' },
+                    h('input', { id: 'dshw-card-w', className: 'dshw-input', type: 'number', min: 120, max: 400, value: effective.cardWidth, 'aria-label': t('cardWidth'), onChange: (event) => { const n = Number(event.target.value); if (event.target.value !== '' && Number.isFinite(n)) toggle('cardWidth', Math.min(400, Math.max(120, n))) } }),
+                    h('span', { className: 'dshw-section-sub' }, '×'),
+                    h('input', { id: 'dshw-card-h', className: 'dshw-input', type: 'number', min: 80, max: 420, value: effective.cardHeight, 'aria-label': t('cardHeight'), onChange: (event) => { const n = Number(event.target.value); if (event.target.value !== '' && Number.isFinite(n)) toggle('cardHeight', Math.min(420, Math.max(80, n))) } })),
+                  h('p', { className: 'dshw-section-sub' }, format(t('cardSizeHint'), { w: effective.cardWidth, h: effective.cardHeight })))),
               effective.provider === 'seniverse'
                 ? h('div', { className: 'dshw-card' },
                     h('div', { className: 'dshw-field' },

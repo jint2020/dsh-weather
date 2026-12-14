@@ -26,8 +26,13 @@ export const inject = ['webServer']
 
 export const Config = z.object({
   provider: z.union(PROVIDER_IDS).default('seniverse').description('天气数据服务商').volatile(),
-  location: z.string().default('杭州').description('城市名，如 杭州、北京、Shanghai').volatile(),
+  location: z.string().default('杭州')
+    .description('城市列表，用逗号分隔；第一个为默认城市，如 杭州,上海,北京').volatile(),
   refreshMinutes: z.number().step(1).min(1).max(180).default(15).description('自动刷新间隔（分钟）').volatile(),
+  appearance: z.union(['auto', 'light', 'dark']).default('auto')
+    .description('外观：auto 跟随系统 / light 白天 / dark 夜间').volatile(),
+  cardWidth: z.number().step(1).min(120).max(400).default(216).description('左下角卡片宽度（px）').volatile(),
+  cardHeight: z.number().step(1).min(80).max(420).default(184).description('左下角卡片高度（px）').volatile(),
   seniversePublicKey: z.string().role('secret').default(PRESET_KEYS.seniverse.publicKey)
     .description('心知天气公钥（必填）').volatile(),
   seniversePrivateKey: z.string().role('secret').default(PRESET_KEYS.seniverse.privateKey)
@@ -41,12 +46,32 @@ export const Config = z.object({
 })
 
 /** 把 volatile 配置整理成适配层需要的普通对象。 */
+/** Split a comma-separated city list; empty entries are dropped and order is kept. */
+export function parseCities(raw) {
+  if (typeof raw !== 'string') return []
+  const seen = new Set()
+  const cities = []
+  for (const part of raw.split(/[,，]/)) {
+    const name = part.trim()
+    if (name === '' || seen.has(name)) continue
+    seen.add(name)
+    cities.push(name)
+  }
+  return cities
+}
+
 export function resolveSettings(config) {
   const read = (field) => config[field]?.get?.()
   const text = (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined)
+  const cities = parseCities(read('location') ?? '杭州')
   return {
     provider: read('provider') ?? 'seniverse',
-    location: read('location') ?? '杭州',
+    // The first city is the default the preview and API call use.
+    location: cities[0] ?? '杭州',
+    cities,
+    appearance: read('appearance') ?? 'auto',
+    cardWidth: read('cardWidth') ?? 216,
+    cardHeight: read('cardHeight') ?? 184,
     refreshMinutes: read('refreshMinutes') ?? 15,
     seniverseApiVersion: read('seniverseApiVersion') ?? 'v3',
     amapSignatureEnabled: read('amapSignatureEnabled') === true,
