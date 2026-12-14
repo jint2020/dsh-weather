@@ -5,12 +5,19 @@
  * - 在 WebServer 上注册 `/dsh-weather/api/*` 路由，供 Client 半读取状态和天气。
  * - 向模型暴露 `weather_now` 工具，与界面共用同一套适配层。
  */
-import z from '@deepseek-ai/schemastery'
-import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createWeatherService } from './lib/weather-service.js'
 import { PRESET_KEYS } from './lib/presets.js'
 import { PROVIDER_IDS } from './lib/providers.js'
 import { WeatherAdapterError } from './lib/adapters/util.js'
+import { interop, loadBundled } from './lib/runtime.js'
+
+// schemastery ships with DSH and is self-contained, so resolve the running copy
+// instead of duplicating it: a locally installed bundle is never npm-installed
+// (see lib/runtime.js). The `defineTool` helper from dsh-tools is not used — that
+// package cannot be loaded from a profile copy (its own deps are not installed
+// there), and it only normalizes the descriptor. The descriptor below is written
+// in the shape `ctx.tools.register` consumes directly.
+const z = interop(loadBundled('@deepseek-ai/schemastery'))
 
 export const name = 'dsh-weather'
 
@@ -98,34 +105,46 @@ export function registerRoutes(ctx, service) {
 
 /** 模型可调用的 `weather_now`：与界面共用同一适配层和密钥规则。 */
 function registerTool(tctx, service) {
-  tctx.tools.register(defineTool({
+  tctx.tools.register({
     name: 'weather_now',
     host: 'independent',
     description: 'Get the current weather and short forecast for the configured city, using the provider chosen in Weather settings.',
     parameters: {
-      refresh: { type: 'boolean', description: 'true to bypass the cache and fetch fresh data.' },
+      type: 'object',
+      properties: {
+        refresh: { type: 'boolean', description: 'true to bypass the cache and fetch fresh data.' },
+      },
+      additionalProperties: false,
     },
     output: {
       schema: {
         type: 'object',
         properties: {
-          ok: { type: 'boolean', required: true },
+          ok: { type: 'boolean' },
           weather: { type: 'object' },
-          error: { type: 'object', properties: { provider: { type: 'string' }, message: { type: 'string', required: true } } },
+          error: {
+            type: 'object',
+            properties: {
+              provider: { type: 'string' },
+              message: { type: 'string' },
+            },
+          },
         },
+        required: ['ok'],
+        additionalProperties: true,
       },
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
     },
     isConcurrencySafe: () => true,
     async execute(args) {
       try {
-        return { ok: true, weather: await service.weather({ force: args.refresh === true }) }
+        return { ok: true, weather: await service.weather({ force: args?.refresh === true }) }
       } catch (error) {
         return { ok: false, error: { provider: error.provider ?? null, message: error.message ?? String(error) } }
       }
     },
     presentCall: () => ({ card: 'generic', title: 'Read current weather', kind: 'read' }),
-  }))
+  })
 }
 
 export function apply(ctx, config) {

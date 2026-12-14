@@ -29,7 +29,7 @@ async function main() {
     await cp(from, join(staged, entry), { recursive: true })
   }
 
-  // 发布包不带构建产物与依赖：安装方在自己的环境里执行 pnpm install。
+  // 插件自包含：DSH 已提供 schemastery / dsh-tools，安装方无需执行 npm install。
   const tarball = `${pkg.name.replace(/^@/, '').replace('/', '-')}-${version}.tgz`
   await run('tar', ['-czf', join(dist, tarball), '-C', staged, '.'])
   const size = (await stat(join(dist, tarball))).size

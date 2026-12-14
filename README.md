@@ -39,10 +39,11 @@ dsh-weather/
 ## 开发与发布
 
 ```sh
-pnpm install        # 安装 Host 半依赖（schemastery、dsh-tools）
-pnpm run verify     # 语法检查 + 适配层/密钥规则单测（离线，mock fetch）
-pnpm run pack:dist  # 生成 dist/local-dsh-weather-<version>.tgz
+npm run verify      # 语法检查 + 适配层/密钥规则单测（离线，mock fetch）
+npm run pack:dist   # 生成 dist/local-dsh-weather-<version>.tgz
 ```
+
+插件**没有任何 npm 依赖**，不需要 `npm install` / `pnpm install`。Host 半只用到随 DSH 一起安装的 `@deepseek-ai/schemastery`，由 `lib/runtime.js` 从运行环境解析（见下）。
 
 发布：推送 `v*` 标签后，用下面的命令打包并手动挂到 GitHub Release（本仓库未使用 CI）：
 
@@ -73,10 +74,9 @@ gh release create v0.1.0 dist/*.tgz dist/MANIFEST.txt --generate-notes
 
 ## 接入运行
 
-1. 先在本目录执行 `pnpm install`：本地目录安装不会自动安装依赖，而 Host 半需要 `@deepseek-ai/schemastery` 与 `@deepseek-ai/dsh-tools`。
-2. 在 DSH 中打开 **插件 → 添加插件**，选择本目录 `/Users/jintang/dsh-weather` 安装（或在会话中让 DSH 执行 `install_bundle`）。
-3. 安装后左侧栏底部出现天气预览卡片；左侧导航出现「天气看板」；设置中出现「天气配置」。
-4. 在「设置 → 天气配置」选择服务商、填写城市与 API Key，点击保存（密钥立即生效，无需重启）。
+1. 在 DSH 中打开 **插件 → 添加插件**，粘贴仓库地址 `https://github.com/jint2020/dsh-weather`，或选择本地目录安装——**不需要先执行 `npm install`**。
+2. 安装后左侧栏底部出现天气预览卡片；左侧导航出现「天气看板」；设置中出现「天气配置」。
+3. 在「设置 → 天气配置」选择服务商、填写城市与 API Key，点击保存（密钥立即生效，无需重启）。
 
 密钥规则：
 

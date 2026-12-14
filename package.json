@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-weather",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "DSH 天气插件：支持心知天气 / 高德 / OpenWeather 三家 API，左下角即时天气预览与天气看板。",
   "type": "module",
@@ -24,10 +24,6 @@
     "dsh": ">=0.3.0-rc.1 <0.4.0",
     "node": ">=20"
   },
-  "dependencies": {
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
-    "@deepseek-ai/schemastery": "3.20.0"
-  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
@@ -46,7 +42,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "check": "node --check index.js && node --check client.js && node --check lib/presets.js && node --check lib/providers.js && node --check lib/weather-service.js && node --check lib/adapters/index.js && node --check lib/adapters/amap.js && node --check lib/adapters/openweather.js && node --check lib/adapters/seniverse.js && node --check lib/adapters/util.js",
+    "check": "node --check index.js && node --check client.js && node --check lib/runtime.js && node --check lib/presets.js && node --check lib/providers.js && node --check lib/weather-service.js && node --check lib/adapters/index.js && node --check lib/adapters/amap.js && node --check lib/adapters/openweather.js && node --check lib/adapters/seniverse.js && node --check lib/adapters/util.js",
     "verify": "pnpm run check && pnpm run test",
     "pack:dist": "node scripts/pack.mjs"
   }
