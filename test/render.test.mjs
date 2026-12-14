@@ -87,6 +87,13 @@ test('client slots render with the plugin stylesheet', () => {
   // Appearance: the `dark` preference must reach the card.
   assert.ok(flat.includes('dshw-scheme-dark'), 'a dark appearance must apply the night style class')
   assert.ok(/data-scheme"?:"?dark/.test(flat), 'the resolved scheme must be exposed on the card')
+  // Responsive layout: the card is a size container and its type scales with it.
+  assert.ok(/container-type:\s*size/.test(flat), 'the card must be a size container')
+  assert.ok(/container-name:\s*dshw-card/.test(flat), 'the container must be named for @container rules')
+  assert.ok(/@container dshw-card/.test(flat), 'card container queries must ship')
+  assert.ok(/cqi/.test(flat), 'card typography must scale with container inline size')
+  assert.ok(/@media \(max-width: 720px\)/.test(flat), 'the dashboard must keep a narrow-viewport tier')
+  assert.ok(/repeat\(auto-fit, minmax/.test(flat), 'the detail grid must reflow by available width')
   // Custom card size from settings.
   assert.ok(flat.includes('"width":"260px"'), 'the configured card width must apply')
   assert.ok(flat.includes('"height":"200px"'), 'the configured card height must apply')
