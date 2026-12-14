@@ -1,4 +1,4 @@
-# @local/dsh-weather
+# @jint2020/dsh-weather
 
 DSH 天气插件：抽象多家天气 API 的适配层（心知天气 / 高德 / OpenWeather），按用户选择调用对应服务商并返回统一数据结构；提供配置页、左下角天气预览与天气看板。
 

@@ -1,4 +1,4 @@
-# 天气（@local/dsh-weather）
+# 天气（@jint2020/dsh-weather）
 
 在 DSH 左侧栏底部显示即时天气预览，点击进入「天气看板」；在「设置 → 天气配置」中选择服务商并填写 API Key。
 

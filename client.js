@@ -1,5 +1,5 @@
 /**
- * @local/dsh-weather — Client half (Web module loader factory).
+ * @jint2020/dsh-weather — Client half (Web module loader factory).
  *
  * Registers three UI pieces:
  * - `sidebar.footer.action`: 左下角即时天气预览，点击进入天气看板。
@@ -10,7 +10,7 @@
  * Styles use `--dsw-alias-*` theme tokens for chrome; the sky gradient is artwork.
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-weather',
+  id: '@jint2020/dsh-weather',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -22,7 +22,7 @@ window.__ModuleLoader__.load({
     const { useEffect, useMemo, useState, useSyncExternalStore, useCallback } = React
 
     const NS = 'dsh-weather'
-    const PACKAGE = '@local/dsh-weather'
+    const PACKAGE = '@jint2020/dsh-weather'
     const PANEL_ID = 'dsh-weather'
     const SECTION_ID = 'dsh-weather'
     const ENTRY_ID = 'dsh-weather'

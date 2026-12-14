@@ -1,5 +1,5 @@
 /**
- * @local/dsh-weather — Host half.
+ * @jint2020/dsh-weather — Host half.
  *
  * - 声明 Config（三家服务商的 API Key、城市、接口版本等），供「设置 → 天气配置」编辑。
  * - 在 WebServer 上注册 `/dsh-weather/api/*` 路由，供 Client 半读取状态和天气。
