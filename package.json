@@ -1,0 +1,53 @@
+{
+  "name": "@local/dsh-weather",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DSH 天气插件：支持心知天气 / 高德 / OpenWeather 三家 API，左下角即时天气预览与天气看板。",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.3.0-rc.1 <0.4.0",
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
+    "@deepseek-ai/schemastery": "3.20.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node --check index.js && node --check client.js && node --check lib/presets.js && node --check lib/providers.js && node --check lib/weather-service.js && node --check lib/adapters/index.js && node --check lib/adapters/amap.js && node --check lib/adapters/openweather.js && node --check lib/adapters/seniverse.js && node --check lib/adapters/util.js",
+    "verify": "pnpm run check && pnpm run test",
+    "pack:dist": "node scripts/pack.mjs"
+  }
+}

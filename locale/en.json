@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Weather",
+    "description": "Shows a live weather preview at the bottom of the sidebar; click it to open the weather dashboard. Supports Seniverse, Amap, and OpenWeather; switch providers and enter API keys in Settings → Weather.",
+    "detail": "docs/DETAIL.md"
+  }
+}

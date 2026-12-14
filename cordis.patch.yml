@@ -1,0 +1,5 @@
+# Bundle patch of @local/dsh-weather: one Host row. The Client half is loaded
+# from this package's `./client` export by the Web module loader.
+- insert:
+    - id: dsh-weather
+      name: '@local/dsh-weather'

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+
+# Local credentials: never commit real API keys. Use the settings page or the
+# DSH_WEATHER_* environment variables instead.
+keys
+.env
+.env.*
+!.env.example

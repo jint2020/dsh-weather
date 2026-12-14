@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "天气",
+    "description": "在左下角显示即时天气预览，点击进入天气看板。支持心知天气、高德、OpenWeather 三家接口，可在「设置 → 天气配置」中切换并填写 API Key。",
+    "detail": "docs/DETAIL.md"
+  }
+}
