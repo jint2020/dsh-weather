@@ -97,6 +97,8 @@ window.__ModuleLoader__.load({
       city: '城市',
       justUpdated: '刚刚更新',
       unitToggle: '切换摄氏 / 华氏',
+      collapseCard: '缩小天气卡片',
+      expandCard: '恢复卡片大小',
       close: '关闭天气看板',
       highLowFull: '最高 {high}°   最低 {low}°',
       details: '详细信息',
@@ -186,6 +188,8 @@ window.__ModuleLoader__.load({
       city: 'City',
       justUpdated: 'Just updated',
       unitToggle: 'Switch °C / °F',
+      collapseCard: 'Shrink weather card',
+      expandCard: 'Restore weather card size',
       close: 'Close weather dashboard',
       highLowFull: 'High {high}°   Low {low}°',
       details: 'Details',
@@ -305,9 +309,17 @@ window.__ModuleLoader__.load({
     }
 
     const useWeather = (store) => useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
-    /** Shared UI state: dashboard dialog (with anchor origin), temperature unit, selected city tab. */
+    /** Remember whether the sidebar card is compact across remounts and reloads (best effort). */
+    const COMPACT_STORAGE_KEY = `${NS}:sidebar-card-compact`
+    function readCompactPreference() {
+      try { return typeof window !== 'undefined' && window.localStorage?.getItem(COMPACT_STORAGE_KEY) === '1' } catch { return false }
+    }
+    function writeCompactPreference(compact) {
+      try { if (typeof window !== 'undefined') window.localStorage?.setItem(COMPACT_STORAGE_KEY, compact ? '1' : '0') } catch { /* storage unavailable */ }
+    }
+    /** Shared UI state: dashboard dialog (with anchor origin), temperature unit, selected city tab, compact card. */
     function createUiStore() {
-      let state = { dialog: null, unit: 'c', city: null }
+      let state = { dialog: null, unit: 'c', city: null, compact: readCompactPreference() }
       const listeners = new Set()
       const emit = () => { for (const listener of listeners) listener() }
       return {
@@ -317,6 +329,7 @@ window.__ModuleLoader__.load({
         closeDialog: () => { if (state.dialog) { state = { ...state, dialog: null }; emit() } },
         setUnit: (unit) => { state = { ...state, unit }; emit() },
         setCity: (city) => { state = { ...state, city }; emit() },
+        toggleCompact: () => { const compact = !state.compact; state = { ...state, compact }; writeCompactPreference(compact); emit() },
       }
     }
     const useUi = (ui) => useSyncExternalStore(ui.subscribe, ui.getSnapshot, ui.getSnapshot)
@@ -354,7 +367,9 @@ window.__ModuleLoader__.load({
     const CSS = `
 .dshw-style-host { display: none; }
 /* ---------- Sidebar preview card (design: blue gradient card at sidebar foot) ---------- */
-.dshw-preview { position: relative; container-type: size; container-name: dshw-card; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; margin: 0 0 6px; padding: clamp(8px, 6cqi, 14px) clamp(8px, 6cqi, 14px) clamp(6px, 5cqi, 12px); border-radius: 16px; border: 1px solid rgba(255,255,255,.22); overflow: hidden; cursor: pointer; color: #fff; text-align: left; font: inherit; background: linear-gradient(135deg, #5c89c6 0%, #6a93cb 50%, #779bd2 100%); box-shadow: 0 8px 20px rgba(60, 90, 150, .22); transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s; }
+.dshw-preview { position: relative; container-type: size; container-name: dshw-card; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; margin: 0 0 6px; padding: clamp(8px, 6cqi, 14px) clamp(8px, 6cqi, 14px) clamp(6px, 5cqi, 12px); border-radius: 16px; border: 1px solid rgba(255,255,255,.22); overflow: hidden; cursor: pointer; color: #fff; text-align: left; font: inherit; background: linear-gradient(135deg, #5c89c6 0%, #6a93cb 50%, #779bd2 100%); box-shadow: 0 8px 20px rgba(60, 90, 150, .22); transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s, height .2s cubic-bezier(.23,1,.32,1); }
+.dshw-preview-shell { position: relative; width: 100%; max-width: 100%; min-width: 0; }
+.dshw-preview.dshw-preview-compact { justify-content: center; padding-top: clamp(6px, 4cqi, 10px); padding-bottom: clamp(6px, 4cqi, 10px); }
 /* Night appearance: the same card on a deep-blue sky, with brighter accents. */
 .dshw-preview.dshw-scheme-dark { border-color: rgba(255,255,255,.14); background: linear-gradient(135deg, #1d2b47 0%, #24365a 55%, #2f4670 100%); box-shadow: 0 8px 20px rgba(0, 0, 0, .38); }
 /* Height tiers: a short card drops the hourly strip, a tall one gives the hours more room. */
@@ -367,8 +382,19 @@ window.__ModuleLoader__.load({
 .dshw-preview:hover { transform: translateY(-1px) scale(1.01); box-shadow: 0 12px 26px rgba(60, 90, 150, .3); }
 .dshw-preview:active { transform: scale(.985); }
 .dshw-preview:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-.dshw-preview-open { position: absolute; top: clamp(4px, 3cqi, 10px); right: clamp(4px, 3cqi, 10px); width: clamp(16px, 10cqi, 22px); height: clamp(16px, 10cqi, 22px); display: grid; place-items: center; border-radius: 8px; font-size: clamp(10px, 6cqi, 13px); opacity: .75; }
-.dshw-preview-top { display: flex; align-items: center; gap: clamp(3px, 2.5cqi, 7px); font-size: clamp(11px, 6.4cqi, 15px); font-weight: 600; letter-spacing: .01em; min-width: 0; }
+.dshw-card-toggle { position: absolute; top: 8px; right: 8px; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid rgba(255,255,255,.28); border-radius: 9px; color: #fff; background: rgba(255,255,255,.16); box-shadow: 0 1px 3px rgba(20, 40, 80, .14); cursor: pointer; font: inherit; transition: background .14s ease, transform .12s cubic-bezier(.2,.8,.2,1); }
+.dshw-card-toggle:hover { background: rgba(255,255,255,.3); }
+.dshw-card-toggle:active { transform: scale(.93); }
+.dshw-card-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.dshw-card-toggle svg { display: block; }
+.dshw-preview-compact-top { display: flex; align-items: center; gap: clamp(3px, 2.5cqi, 7px); min-width: 0; padding-right: 30px; font-size: clamp(11px, min(6.4cqi, 22cqh), 15px); font-weight: 600; line-height: 1.3; }
+.dshw-preview-compact-top .dshw-preview-place { flex: 0 1 auto; }
+.dshw-preview-compact-cond { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: clamp(10px, 5.4cqi, 13px); opacity: .88; }
+.dshw-preview-compact-bottom { display: flex; align-items: baseline; gap: clamp(3px, 2cqi, 8px); margin-top: clamp(1px, 1cqi, 4px); min-width: 0; }
+.dshw-preview-compact-bottom .dshw-preview-temp { margin: 0; font-size: clamp(22px, min(13cqi, 38cqh), 34px); }
+.dshw-preview-compact-bottom .dshw-preview-range { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container dshw-card (max-width: 170px) { .dshw-preview-compact-cond { display: none; } }
+.dshw-preview-top { display: flex; align-items: center; gap: clamp(3px, 2.5cqi, 7px); padding-right: 30px; font-size: clamp(11px, 6.4cqi, 15px); font-weight: 600; letter-spacing: .01em; min-width: 0; }
 .dshw-preview-place { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
 .dshw-preview-temp { margin: clamp(2px, 2cqi, 6px) 0 0 clamp(0px, 2cqi, 8px); font-size: clamp(22px, 17cqi, 44px); line-height: 1; font-weight: 300; letter-spacing: -.02em; }
 .dshw-preview-text { margin-top: clamp(2px, 1.6cqi, 6px); font-size: clamp(10px, 5.4cqi, 13px); opacity: .9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -377,6 +403,7 @@ window.__ModuleLoader__.load({
 .dshw-preview-hour { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 1px; font-size: clamp(8px, 4.4cqi, 11px); line-height: 1.15; opacity: .95; font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; }
 .dshw-preview-hour small { font-size: inherit; opacity: .8; white-space: nowrap; }
 .dshw-preview-dim { color: rgba(255,255,255,.82); font-size: clamp(10px, 5.4cqi, 13px); line-height: 1.45; margin: 4px 0 0 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.dshw-preview-dim.dshw-preview-compact-hint { display: block; margin-top: 2px; white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: unset; }
 .dshw-preview-missing { margin-top: auto; font-size: clamp(9px, 4.6cqi, 11px); font-weight: 600; background: rgba(255,255,255,.22); border-radius: 999px; padding: 2px 8px; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dshw-rail { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 40px; margin: 0 auto 8px; padding: 6px 0 4px; border-radius: 12px; border: 1px solid rgba(255,255,255,.2); cursor: pointer; color: #fff; font: inherit; background: linear-gradient(180deg, #5c89c6, #779bd2); }
 .dshw-rail:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
@@ -495,7 +522,7 @@ window.__ModuleLoader__.load({
   .dshw-hero-deg { font-size: clamp(36px, 7vw, 52px); }
   .dshw-dialog { max-height: calc(100dvh - 16px); }
 }
-@media (prefers-reduced-motion: reduce) { .dshw-preview, .dshw-scrim, .dshw-dialog, .dshw-spin { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dshw-preview, .dshw-card-toggle, .dshw-scrim, .dshw-dialog, .dshw-spin { transition: none; animation: none; } }
 `
 
     /**
@@ -601,10 +628,24 @@ window.__ModuleLoader__.load({
     }
     const fmtUnit = (celsius, unit) => (typeof celsius === 'number' ? `${Math.round(toUnit(celsius, unit))}°` : '—')
 
+    /** Compact sidebar card height (px); a configured height below this stays untouched. */
+    const COMPACT_CARD_HEIGHT = 84
+
+    /** Diagonal arrows point inward when the card can shrink, outward when it can be restored. */
+    function CardSizeIcon({ compact }) {
+      const paths = compact
+        ? ['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7']
+        : ['M4 14h6v6', 'M20 10h-6V4', 'M14 10l7-7', 'M3 21l7-7']
+      return h('svg', { viewBox: '0 0 24 24', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        paths.map((d) => h('path', { key: d, d })))
+    }
+
     function WeatherPreview({ wide, t, lang, store, openDashboard, ui, openSettings, unit, setUnit, city, setCity }) {
       const snapshot = useWeather(store)
       useEffect(() => { void store.refresh() }, [store])
-      const dialog = useUi(ui).dialog
+      const uiState = useUi(ui)
+      const dialog = uiState.dialog
+      const compact = uiState.compact === true
       const weather = snapshot.weather
       const hours = (weather?.hourly ?? []).filter((entry) => entry.time).slice(0, 5)
       const today = weather?.daily?.[0]
@@ -615,6 +656,9 @@ window.__ModuleLoader__.load({
       const scheme = resolveScheme(snapshot.status?.appearance ?? 'auto', systemDark)
       const cardWidth = snapshot.status?.cardWidth ?? 216
       const cardHeight = snapshot.status?.cardHeight ?? 184
+      // The size toggle is a local, remembered preference; restoring always uses the current Host size.
+      const visibleHeight = compact ? Math.min(cardHeight, COMPACT_CARD_HEIGHT) : cardHeight
+      const toggleLabel = compact ? t('expandCard') : t('collapseCard')
 
       if (wide === false) {
         return h(React.Fragment, null,
@@ -625,44 +669,73 @@ window.__ModuleLoader__.load({
             weather ? h('span', { className: 'dshw-rail-temp' }, fmtUnit(weather.current.temperature, unit)) : null))
       }
 
+      const top = weather
+        ? h('div', { className: 'dshw-preview-top', key: 'top' },
+            h(WeatherIcon, { kind: kindOf(weather.current), size: 18 }),
+            h('span', { className: 'dshw-preview-place' }, weather.locationName || snapshot.status?.location || ''))
+        : h('div', { className: 'dshw-preview-top', key: 'top' },
+            h(WeatherIcon, { kind: snapshot.error?.notConfigured ? 'cloudy' : 'fog', size: 18 }),
+            h('span', { className: 'dshw-preview-place' }, snapshot.error?.notConfigured ? t('notConfigured') : (snapshot.error ? t('error') : t('loading'))))
+
       let body
       if (weather) {
         const high = typeof today?.high === 'number' ? today.high : weather.current.temperature
         const low = typeof today?.low === 'number' ? today.low : weather.current.temperature
-        body = [
-          h('span', { className: 'dshw-preview-open', 'aria-hidden': true, key: 'open' }, '↗'),
-          h('div', { className: 'dshw-preview-top', key: 'top' },
-            h(WeatherIcon, { kind: kindOf(weather.current), size: 18 }),
-            h('span', { className: 'dshw-preview-place' }, weather.locationName || snapshot.status?.location || '')),
-          h('div', { className: 'dshw-preview-temp', key: 'temp' }, fmtUnit(weather.current.temperature, unit)),
-          h('div', { className: 'dshw-preview-text', key: 'text' }, weather.current.text || ''),
-          h('div', { className: 'dshw-preview-range', key: 'range' }, format(t('highLow'), { high: Math.round(toUnit(high, unit)), low: Math.round(toUnit(low, unit)) })),
-          hours.length ? h('div', { className: 'dshw-preview-hours', key: 'hours' },
-            hours.map((entry, index) => h('div', { className: 'dshw-preview-hour', key: `${entry.time}-${index}` },
-              h('small', null, index === 0 ? t('now') : entry.time),
-              h(WeatherIcon, { kind: kindOf(entry), size: 16 }),
-              h('span', null, fmtUnit(entry.temperature, unit))))) : null,
-        ]
+        const temp = h('div', { className: 'dshw-preview-temp', key: 'temp' }, fmtUnit(weather.current.temperature, unit))
+        const range = h('div', { className: 'dshw-preview-range', key: 'range' }, format(t('highLow'), { high: Math.round(toUnit(high, unit)), low: Math.round(toUnit(low, unit)) }))
+        body = compact
+          ? [
+              h('div', { className: 'dshw-preview-compact-top', key: 'top' },
+                h(WeatherIcon, { kind: kindOf(weather.current), size: 18 }),
+                h('span', { className: 'dshw-preview-place' }, weather.locationName || snapshot.status?.location || ''),
+                weather.current.text ? h('span', { className: 'dshw-preview-compact-cond' }, weather.current.text) : null),
+              h('div', { className: 'dshw-preview-compact-bottom', key: 'summary' }, temp, range),
+            ]
+          : [
+              top,
+              temp,
+              h('div', { className: 'dshw-preview-text', key: 'text' }, weather.current.text || ''),
+              range,
+              hours.length ? h('div', { className: 'dshw-preview-hours', key: 'hours' },
+                hours.map((entry, index) => h('div', { className: 'dshw-preview-hour', key: `${entry.time}-${index}` },
+                  h('small', null, index === 0 ? t('now') : entry.time),
+                  h(WeatherIcon, { kind: kindOf(entry), size: 16 }),
+                  h('span', null, fmtUnit(entry.temperature, unit))))) : null,
+            ]
       } else {
         const missing = snapshot.error?.missing ?? snapshot.status?.missing ?? []
-        const notConfigured = snapshot.error?.notConfigured === true
-        body = [
-          h('span', { className: 'dshw-preview-open', 'aria-hidden': true, key: 'open' }, '↗'),
-          h('div', { className: 'dshw-preview-top', key: 'top' }, h(WeatherIcon, { kind: notConfigured ? 'cloudy' : 'fog', size: 18 }), h('span', { className: 'dshw-preview-place' }, notConfigured ? t('notConfigured') : (snapshot.error ? t('error') : t('loading')))),
-          h('p', { className: 'dshw-preview-dim', key: 'hint' }, notConfigured ? t('configureHint') : (snapshot.error?.message ?? '')),
-          missing.length ? h('span', { className: 'dshw-preview-missing', key: 'missing' }, format(t('missingKeys'), { fields: missingLabel(missing, t) })) : null,
-        ]
+        const hint = snapshot.error?.notConfigured ? t('configureHint') : (snapshot.error?.message ?? '')
+        body = compact
+          ? [
+              top,
+              hint ? h('p', { className: 'dshw-preview-dim dshw-preview-compact-hint', key: 'hint' }, hint) : null,
+            ]
+          : [
+              top,
+              h('p', { className: 'dshw-preview-dim', key: 'hint' }, hint),
+              missing.length ? h('span', { className: 'dshw-preview-missing', key: 'missing' }, format(t('missingKeys'), { fields: missingLabel(missing, t) })) : null,
+            ]
       }
+
       return h(React.Fragment, null,
         h(Styles, { key: 'styles' }),
-        h('button', {
-          type: 'button',
-          className: scheme === 'dark' ? 'dshw-preview dshw-scheme-dark' : 'dshw-preview',
-          style: { width: `${cardWidth}px`, height: `${cardHeight}px`, maxWidth: '100%' },
-          'data-scheme': scheme,
-          onClick: openDashboard,
-          'aria-label': label,
-        }, body),
+        h('div', { className: 'dshw-preview-shell', style: { width: `${cardWidth}px` }, 'data-compact': compact ? 'true' : 'false' },
+          h('button', {
+            type: 'button',
+            className: ['dshw-preview', scheme === 'dark' ? 'dshw-scheme-dark' : '', compact ? 'dshw-preview-compact' : ''].filter(Boolean).join(' '),
+            style: { height: `${visibleHeight}px` },
+            'data-scheme': scheme,
+            onClick: openDashboard,
+            'aria-label': label,
+          }, body),
+          h('button', {
+            type: 'button',
+            className: 'dshw-card-toggle',
+            title: toggleLabel,
+            'aria-label': toggleLabel,
+            'aria-expanded': !compact,
+            onClick: () => ui.toggleCompact(),
+          }, h(CardSizeIcon, { compact }))),
         dialog ? h(DashboardDialog, { key: 'dialog', t, lang, store, origin: dialog.origin, onClose: () => ui.closeDialog(), openSettings, unit, setUnit, city, setCity }) : null)
     }
 

@@ -213,9 +213,8 @@ const PAGE = ${data};
     const reg = regs['sidebar.footer.action'];
     const renderOne = (id, status, weather) => {
       const store = staticStore({ status, weather, loading: false, error: undefined });
-      const uiState = { dialog: null, unit: 'c', city: null };
-      const ui = { getSnapshot: () => uiState, subscribe: () => () => {}, setUnit() {}, setCity() {}, closeDialog() {}, openDialog() {} };
-      const props = { ...reg.opts.inject(), t, lang, store, ui, unit: 'c', setUnit() {}, setCity() {}, openSettings() {}, wide: true };
+      // Keep the injected UI store so the size toggle in the preview behaves like the real card.
+      const props = { ...reg.opts.inject(), t, lang, store, unit: 'c', setUnit() {}, setCity() {}, openSettings() {}, wide: true };
       ReactDOM.createRoot(document.getElementById(id)).render(React.createElement(reg.Comp, props));
     };
     for (const widget of PAGE.widgets) renderOne(widget.id, widget.status, widget.weather);
