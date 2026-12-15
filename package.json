@@ -1,6 +1,6 @@
 {
   "name": "@jint2020/dsh-weather",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "DeepSeek Harness 天气插件：侧栏实时天气卡片 + 天气看板，支持心知天气 / 高德 / OpenWeather。",
   "type": "module",
