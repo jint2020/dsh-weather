@@ -1,0 +1,104 @@
+{
+  "provider": "openweather",
+  "locationName": "杭州市",
+  "observedAt": "2026-12-15T06:25:25.000Z",
+  "fetchedAt": "2026-12-15T06:25:26.412Z",
+  "current": {
+    "temperature": 3.97,
+    "feelsLike": 0.55,
+    "text": "阴，多云",
+    "code": "804",
+    "humidity": 85,
+    "windDirection": "北风",
+    "windScale": 3,
+    "windSpeed": 4.08
+  },
+  "hourly": [
+    {
+      "time": "17:00",
+      "temperature": 3.98,
+      "text": "小雨",
+      "code": "500"
+    },
+    {
+      "time": "20:00",
+      "temperature": 3.88,
+      "text": "小雨",
+      "code": "500"
+    },
+    {
+      "time": "23:00",
+      "temperature": 4.12,
+      "text": "小雨",
+      "code": "500"
+    },
+    {
+      "time": "02:00",
+      "temperature": 3.82,
+      "text": "阴，多云",
+      "code": "804"
+    },
+    {
+      "time": "05:00",
+      "temperature": 2.65,
+      "text": "中雨",
+      "code": "501"
+    },
+    {
+      "time": "08:00",
+      "temperature": 2.36,
+      "text": "中雨",
+      "code": "501"
+    },
+    {
+      "time": "11:00",
+      "temperature": 2.69,
+      "text": "小雨",
+      "code": "500"
+    },
+    {
+      "time": "14:00",
+      "temperature": 4.15,
+      "text": "小雨",
+      "code": "500"
+    }
+  ],
+  "daily": [
+    {
+      "date": "2026-12-15",
+      "textDay": "小雨",
+      "textNight": "",
+      "high": 4.12,
+      "low": 3.88
+    },
+    {
+      "date": "2026-12-16",
+      "textDay": "小雨",
+      "textNight": "阴，多云",
+      "high": 4.43,
+      "low": 2.36
+    },
+    {
+      "date": "2026-12-17",
+      "textDay": "阴，多云",
+      "textNight": "阴，多云",
+      "high": 7.3,
+      "low": 3.89
+    },
+    {
+      "date": "2026-12-18",
+      "textDay": "中雨",
+      "textNight": "小雨",
+      "high": 7.13,
+      "low": 5.03
+    },
+    {
+      "date": "2026-12-19",
+      "textDay": "中雨",
+      "textNight": "小雨",
+      "high": 7.13,
+      "low": 4.82
+    }
+  ],
+  "attribution": "OpenWeather"
+}

@@ -13,7 +13,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const dist = join(root, 'dist')
 
 /** 随插件分发的相对路径（目录整体复制）。 */
-const INCLUDE = ['index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'package.json', 'README.md', 'lib', 'locale', 'docs']
+const INCLUDE = ['index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'package.json', 'README.md', 'lib', 'locale', 'docs/DETAIL.md']
 
 async function main() {
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))

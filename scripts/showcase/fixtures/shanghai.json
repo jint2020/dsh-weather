@@ -1,0 +1,104 @@
+{
+  "provider": "openweather",
+  "locationName": "上海市",
+  "observedAt": "2026-12-15T06:18:11.000Z",
+  "fetchedAt": "2026-12-15T06:25:26.700Z",
+  "current": {
+    "temperature": 4.88,
+    "feelsLike": 1.71,
+    "text": "小雨",
+    "code": "500",
+    "humidity": 87,
+    "windDirection": "北风",
+    "windScale": 3,
+    "windSpeed": 4
+  },
+  "hourly": [
+    {
+      "time": "17:00",
+      "temperature": 4.69,
+      "text": "小雨",
+      "code": "500"
+    },
+    {
+      "time": "20:00",
+      "temperature": 3.99,
+      "text": "小雨",
+      "code": "500"
+    },
+    {
+      "time": "23:00",
+      "temperature": 4.63,
+      "text": "阴，多云",
+      "code": "804"
+    },
+    {
+      "time": "02:00",
+      "temperature": 3.79,
+      "text": "阴，多云",
+      "code": "804"
+    },
+    {
+      "time": "05:00",
+      "temperature": 2.76,
+      "text": "阴，多云",
+      "code": "804"
+    },
+    {
+      "time": "08:00",
+      "temperature": 4.19,
+      "text": "小雨",
+      "code": "500"
+    },
+    {
+      "time": "11:00",
+      "temperature": 3.88,
+      "text": "小雨",
+      "code": "500"
+    },
+    {
+      "time": "14:00",
+      "temperature": 4.23,
+      "text": "阴，多云",
+      "code": "804"
+    }
+  ],
+  "daily": [
+    {
+      "date": "2026-12-15",
+      "textDay": "小雨",
+      "textNight": "",
+      "high": 4.69,
+      "low": 3.99
+    },
+    {
+      "date": "2026-12-16",
+      "textDay": "阴，多云",
+      "textNight": "阴，多云",
+      "high": 4.36,
+      "low": 2.76
+    },
+    {
+      "date": "2026-12-17",
+      "textDay": "阴，多云",
+      "textNight": "阴，多云",
+      "high": 7.72,
+      "low": 3.17
+    },
+    {
+      "date": "2026-12-18",
+      "textDay": "小雨",
+      "textNight": "阴，多云",
+      "high": 9.12,
+      "low": 7.13
+    },
+    {
+      "date": "2026-12-19",
+      "textDay": "中雨",
+      "textNight": "小雨",
+      "high": 8.75,
+      "low": 6.64
+    }
+  ],
+  "attribution": "OpenWeather"
+}

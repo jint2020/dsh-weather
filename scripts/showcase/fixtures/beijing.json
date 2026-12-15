@@ -1,0 +1,104 @@
+{
+  "provider": "openweather",
+  "locationName": "北京市",
+  "observedAt": "2026-12-15T06:20:46.000Z",
+  "fetchedAt": "2026-12-15T06:25:26.933Z",
+  "current": {
+    "temperature": -2.06,
+    "feelsLike": -4.38,
+    "text": "阴，多云",
+    "code": "804",
+    "humidity": 31,
+    "windDirection": "北风",
+    "windScale": 2,
+    "windSpeed": 1.67
+  },
+  "hourly": [
+    {
+      "time": "17:00",
+      "temperature": -2.49,
+      "text": "阴，多云",
+      "code": "804"
+    },
+    {
+      "time": "20:00",
+      "temperature": -3.72,
+      "text": "阴，多云",
+      "code": "804"
+    },
+    {
+      "time": "23:00",
+      "temperature": -7.67,
+      "text": "阴，多云",
+      "code": "804"
+    },
+    {
+      "time": "02:00",
+      "temperature": -7.24,
+      "text": "阴，多云",
+      "code": "804"
+    },
+    {
+      "time": "05:00",
+      "temperature": -6.15,
+      "text": "阴，多云",
+      "code": "804"
+    },
+    {
+      "time": "08:00",
+      "temperature": -6.76,
+      "text": "阴，多云",
+      "code": "804"
+    },
+    {
+      "time": "11:00",
+      "temperature": -3.61,
+      "text": "阴，多云",
+      "code": "804"
+    },
+    {
+      "time": "14:00",
+      "temperature": -1.92,
+      "text": "阴，多云",
+      "code": "804"
+    }
+  ],
+  "daily": [
+    {
+      "date": "2026-12-15",
+      "textDay": "阴，多云",
+      "textNight": "",
+      "high": -2.49,
+      "low": -7.67
+    },
+    {
+      "date": "2026-12-16",
+      "textDay": "阴，多云",
+      "textNight": "阴，多云",
+      "high": -1.92,
+      "low": -7.24
+    },
+    {
+      "date": "2026-12-17",
+      "textDay": "晴",
+      "textNight": "阴，多云",
+      "high": 2.57,
+      "low": -4.33
+    },
+    {
+      "date": "2026-12-18",
+      "textDay": "晴",
+      "textNight": "阴，多云",
+      "high": -0.12,
+      "low": -4.11
+    },
+    {
+      "date": "2026-12-19",
+      "textDay": "晴，少云",
+      "textNight": "阴，多云",
+      "high": -0.66,
+      "low": -4.08
+    }
+  ],
+  "attribution": "OpenWeather"
+}

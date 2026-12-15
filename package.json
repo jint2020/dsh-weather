@@ -2,7 +2,7 @@
   "name": "@jint2020/dsh-weather",
   "version": "0.3.0",
   "private": true,
-  "description": "DSH 天气插件：支持心知天气 / 高德 / OpenWeather 三家 API，左下角即时天气预览与天气看板。",
+  "description": "DeepSeek Harness 天气插件：侧栏实时天气卡片 + 天气看板，支持心知天气 / 高德 / OpenWeather。",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -16,7 +16,7 @@
     "lib",
     "cordis.patch.yml",
     "locale/*.json",
-    "docs",
+    "docs/DETAIL.md",
     "icon.svg",
     "README.md"
   ],
@@ -44,6 +44,7 @@
     "test": "node --test test/*.test.mjs",
     "check": "node --check index.js && node --check client.js && node --check lib/runtime.js && node --check lib/presets.js && node --check lib/providers.js && node --check lib/weather-service.js && node --check lib/adapters/index.js && node --check lib/adapters/amap.js && node --check lib/adapters/openweather.js && node --check lib/adapters/seniverse.js && node --check lib/adapters/util.js",
     "verify": "pnpm run check && pnpm run test",
-    "pack:dist": "node scripts/pack.mjs"
+    "pack:dist": "node scripts/pack.mjs",
+    "showcase": "node scripts/showcase/build.mjs"
   }
 }
