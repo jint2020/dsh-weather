@@ -5,11 +5,12 @@
  * - 在 WebServer 上注册 `/dsh-weather/api/*` 路由，供 Client 半读取状态和天气。
  * - 向模型暴露 `weather_now` 工具，与界面共用同一套适配层。
  */
-import { createWeatherService } from './lib/weather-service.js'
+import { createApiHandler, createWeatherService, errorBody, parseCities, resolveSettings } from './lib/weather-service.js'
 import { PRESET_KEYS } from './lib/presets.js'
 import { PROVIDER_IDS } from './lib/providers.js'
-import { WeatherAdapterError } from './lib/adapters/util.js'
 import { interop, loadBundled } from './lib/runtime.js'
+
+export { parseCities, resolveSettings }
 
 // schemastery ships with DSH and is self-contained, so resolve the running copy
 // instead of duplicating it: a locally installed bundle is never npm-installed
@@ -45,86 +46,19 @@ export const Config = z.object({
   openweatherKey: z.string().role('secret').default(PRESET_KEYS.openweather.key).description('OpenWeather API Key（必填）').volatile(),
 })
 
-/** 把 volatile 配置整理成适配层需要的普通对象。 */
-/** Split a comma-separated city list; empty entries are dropped and order is kept. */
-export function parseCities(raw) {
-  if (typeof raw !== 'string') return []
-  const seen = new Set()
-  const cities = []
-  for (const part of raw.split(/[,，]/)) {
-    const name = part.trim()
-    if (name === '' || seen.has(name)) continue
-    seen.add(name)
-    cities.push(name)
-  }
-  return cities
-}
-
-export function resolveSettings(config) {
-  const read = (field) => config[field]?.get?.()
-  const text = (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined)
-  const cities = parseCities(read('location') ?? '杭州')
-  return {
-    provider: read('provider') ?? 'seniverse',
-    // The first city is the default the preview and API call use.
-    location: cities[0] ?? '杭州',
-    cities,
-    appearance: read('appearance') ?? 'auto',
-    cardWidth: read('cardWidth') ?? 216,
-    cardHeight: read('cardHeight') ?? 184,
-    refreshMinutes: read('refreshMinutes') ?? 15,
-    seniverseApiVersion: read('seniverseApiVersion') ?? 'v3',
-    amapSignatureEnabled: read('amapSignatureEnabled') === true,
-    keys: {
-      seniversePublicKey: text(read('seniversePublicKey')),
-      seniversePrivateKey: text(read('seniversePrivateKey')),
-      amapKey: text(read('amapKey')),
-      amapPrivateKey: text(read('amapPrivateKey')),
-      openweatherKey: text(read('openweatherKey')),
-    },
-  }
-}
-
-function writeJson(res, status, body) {
-  const payload = JSON.stringify(body)
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-  res.end(payload)
-}
-
-function errorBody(error) {
-  return { ok: false, error: { provider: error.provider ?? null, message: error.message ?? String(error) } }
-}
-
 /** 注册 `/dsh-weather/api` 前缀路由：GET status、GET weather。 */
 export function registerRoutes(ctx, service) {
   return ctx.webServer.register({
     auth: 'anonymous',
     kind: 'prefix',
     path: '/dsh-weather/api',
-    handler: async (req, res) => {
-      const { pathname, searchParams } = new URL(req.url ?? '/', 'http://dsh.internal')
-      const route = pathname.slice('/dsh-weather/api'.length).replace(/^\//, '')
-      if (req.method !== 'GET') { writeJson(res, 405, { ok: false, error: { message: 'method not allowed' } }); return }
-      try {
-        if (route === 'status') {
-          const entry = ctx.fiber?.entry
-          const entryId = typeof entry === 'string' ? entry : (typeof entry?.options?.id === 'string' ? entry.options.id : 'dsh-weather')
-          writeJson(res, 200, { ok: true, status: { ...service.status(), entryId } })
-          return
-        }
-        if (route === 'weather') {
-          const location = searchParams.get('location')?.trim() || undefined
-          const data = await service.weather({ force: searchParams.get('refresh') === '1', location })
-          writeJson(res, 200, { ok: true, weather: data })
-          return
-        }
-        writeJson(res, 404, { ok: false, error: { message: 'not found' } })
-      } catch (error) {
-        if (error instanceof WeatherAdapterError) { writeJson(res, 200, errorBody(error)); return }
-        ctx.logger?.warn?.(error)
-        writeJson(res, 500, { ok: false, error: { message: 'internal error' } })
-      }
-    },
+    handler: createApiHandler(service, {
+      getEntryId: () => {
+        const entry = ctx.fiber?.entry
+        return typeof entry === 'string' ? entry : (typeof entry?.options?.id === 'string' ? entry.options.id : 'dsh-weather')
+      },
+      logger: ctx.logger,
+    }),
   })
 }
 
@@ -151,6 +85,7 @@ function registerTool(tctx, service) {
             type: 'object',
             properties: {
               provider: { type: 'string' },
+              code: { type: 'string' },
               message: { type: 'string' },
             },
           },
@@ -165,7 +100,7 @@ function registerTool(tctx, service) {
       try {
         return { ok: true, weather: await service.weather({ force: args?.refresh === true }) }
       } catch (error) {
-        return { ok: false, error: { provider: error.provider ?? null, message: error.message ?? String(error) } }
+        return errorBody(error)
       }
     },
     presentCall: () => ({ card: 'generic', title: 'Read current weather', kind: 'read' }),

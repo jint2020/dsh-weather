@@ -17,6 +17,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs/DETAIL.md",
+    "docs/DETAIL.en.md",
     "icon.svg",
     "README.md"
   ],
