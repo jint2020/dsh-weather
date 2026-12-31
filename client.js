@@ -91,6 +91,9 @@ window.__ModuleLoader__.load({
       configureHint: '请到「设置 → 天气配置」选择服务商并填写 API Key。',
       openSettings: '打开设置',
       windScaleValue: '{value} 级',
+      speedKmh: '{value} km/h',
+      speedMph: '{value} mph',
+      labelSep: '：',
       listSeparator: '、',
       staleError: '刷新失败：{message}',
       now: '现在',
@@ -126,6 +129,19 @@ window.__ModuleLoader__.load({
       updated: '更新于 {time}',
       degrees: '{value}°',
       noLocation: '未设置城市',
+      errors: {
+        MISSING_KEYS: '密钥未配置完整（{fields}），请到「设置 → 天气配置」填写。',
+        MISSING_LOCATION: '尚未设置城市，请到「设置 → 天气配置」填写。',
+        UNSUPPORTED_PROVIDER: '不支持的服务商：{provider}',
+        TIMEOUT: '{provider} 请求超时，请稍后重试。',
+        HTTP_ERROR: '{provider} 接口返回 HTTP {status}',
+        HTTP_ERROR_DETAIL: '{provider} 接口返回 HTTP {status}：{detail}',
+        NO_LIVE_DATA: '{provider} 未返回实况数据',
+        AMAP_SIGNATURE_REQUIRED: '高德 Key 已开启数字签名，请在「天气配置」中开启「数字签名」并填写私钥。',
+        LOCATION_NOT_FOUND: '{provider} 无法识别城市「{location}」',
+        PROVIDER_ERROR: '{provider} 接口失败：{detail}',
+        REQUEST_FAILED: '{provider} 请求失败：{detail}',
+      },
       secretFieldNames: {
         location: '城市',
         seniversePublicKey: '心知天气公钥',
@@ -182,6 +198,9 @@ window.__ModuleLoader__.load({
       configureHint: 'Open Settings → Weather, choose a provider and enter its API key.',
       openSettings: 'Open settings',
       windScaleValue: 'Beaufort {value}',
+      speedKmh: '{value} km/h',
+      speedMph: '{value} mph',
+      labelSep: ': ',
       listSeparator: ', ',
       staleError: 'Refresh failed: {message}',
       now: 'Now',
@@ -217,6 +236,19 @@ window.__ModuleLoader__.load({
       updated: 'Updated {time}',
       degrees: '{value}°',
       noLocation: 'No city set',
+      errors: {
+        MISSING_KEYS: 'Incomplete API keys ({fields}); configure them in Settings → Weather.',
+        MISSING_LOCATION: 'No city configured; set one in Settings → Weather.',
+        UNSUPPORTED_PROVIDER: 'Unsupported provider: {provider}',
+        TIMEOUT: '{provider} request timed out. Please try again.',
+        HTTP_ERROR: '{provider} API returned HTTP {status}',
+        HTTP_ERROR_DETAIL: '{provider} API returned HTTP {status}: {detail}',
+        NO_LIVE_DATA: '{provider} returned no current weather data',
+        AMAP_SIGNATURE_REQUIRED: 'Amap key has digital signature enabled; enable "Digital signature" and enter the private key in Weather settings.',
+        LOCATION_NOT_FOUND: '{provider} could not find city "{location}"',
+        PROVIDER_ERROR: '{provider} API failed: {detail}',
+        REQUEST_FAILED: '{provider} request failed: {detail}',
+      },
       secretFieldNames: {
         location: 'City',
         seniversePublicKey: 'Seniverse public key',
@@ -229,6 +261,7 @@ window.__ModuleLoader__.load({
 
     const format = (text, params) => text.replace(/\{(\w+)\}/g, (_, key) => String(params?.[key] ?? ''))
     const joinList = (items, t) => items.join(t('listSeparator'))
+    const normalizeLang = (value) => (typeof value === 'string' && value.trim().toLowerCase().startsWith('en') ? 'en' : 'zh')
 
     // ---------------------------------------------------------------------------
     // Host API
@@ -251,75 +284,147 @@ window.__ModuleLoader__.load({
         if (!body.ok) throw new Error(body.error?.message ?? 'status failed')
         return body.status
       },
-      weather: async (force = false, location) => {
+      weather: async (force = false, location, lang = 'zh') => {
         const params = new URLSearchParams()
         if (force) params.set('refresh', '1')
         if (location) params.set('location', location)
+        params.set('lang', normalizeLang(lang))
         const query = params.toString()
         const body = await fetchJson(`weather${query ? `?${query}` : ''}`)
-        if (!body.ok) { const error = new Error(body.error?.message ?? 'weather failed'); error.provider = body.error?.provider; throw error }
+        if (!body.ok) {
+          const error = new Error(body.error?.message ?? 'weather failed')
+          error.provider = body.error?.provider
+          error.code = body.error?.code
+          error.params = body.error?.params
+          throw error
+        }
         return body.weather
       },
     }
 
     // ---------------------------------------------------------------------------
-    // Weather store (shared by preview + dashboard)
+    // Weather store (shared by preview + dashboard, isolated per city)
     // ---------------------------------------------------------------------------
-    function createWeatherStore() {
-      let state = { status: undefined, weather: undefined, error: undefined, loading: false, city: null }
+    const DEFAULT_CITY_KEY = '__default__'
+
+    /** Read one city's snapshot; falls back to legacy flat snapshots for static fixtures. */
+    function readCityEntry(snapshot, city) {
+      const defaultCity = snapshot?.status?.location
+      const isDefault = !city || (defaultCity && city === defaultCity)
+      if (snapshot?.entries && typeof snapshot.entries === 'object') {
+        const key = isDefault ? DEFAULT_CITY_KEY : city
+        const hit = snapshot.entries[key]
+        if (hit) return hit
+        if (!isDefault) return { weather: undefined, error: undefined, loading: false }
+      }
+      return { weather: snapshot?.weather, error: snapshot?.error, loading: Boolean(snapshot?.loading) }
+    }
+
+    function createWeatherStore(getLang = () => 'zh') {
+      let state = { status: undefined, statusStale: false, weather: undefined, error: undefined, loading: false, entries: {} }
       const listeners = new Set()
       const emit = () => { for (const listener of listeners) listener() }
       const patch = (partial) => { state = { ...state, ...partial }; emit() }
-      let inflight = null
-      let lastFetch = new Map() // location -> ms
-      let forceQueued = false
+      const patchEntry = (key, partial) => {
+        const prev = state.entries[key] ?? { weather: undefined, error: undefined, loading: false }
+        const next = { ...prev, ...partial }
+        const entries = { ...state.entries, [key]: next }
+        if (key === DEFAULT_CITY_KEY) {
+          state = { ...state, entries, weather: next.weather, error: next.error, loading: next.loading }
+        } else {
+          state = { ...state, entries }
+        }
+        emit()
+      }
+      let statusInflight = null
+      const inflight = new Map() // entryKey -> Promise
+      const forceQueued = new Set() // entryKey
 
-      async function refresh({ force = false, location } = {}) {
-        if (inflight) { if (force) forceQueued = true; return inflight }
-        const requested = location || null
-        patch({ loading: true })
-        inflight = (async () => {
+      async function ensureStatus() {
+        if (state.status !== undefined && !state.statusStale) return state.status
+        if (statusInflight) return statusInflight
+        statusInflight = api.status().then((status) => {
+          patch({ status, statusStale: false })
+          return status
+        }).finally(() => { statusInflight = null })
+        return statusInflight
+      }
+
+      async function refresh({ force = false, location, lang } = {}) {
+        const requested = typeof location === 'string' && location.trim() !== '' ? location.trim() : null
+        const locale = normalizeLang(lang ?? getLang())
+        let status
+        try {
+          status = await ensureStatus()
+        } catch (error) {
+          const fallbackKey = requested && state.status?.location && requested !== state.status.location ? requested : DEFAULT_CITY_KEY
+          patchEntry(fallbackKey, { loading: false, error: { message: error.message ?? String(error), provider: error.provider, code: error.code, params: error.params } })
+          return
+        }
+        const isDefault = !requested || (status.location && requested === status.location)
+        const key = isDefault ? DEFAULT_CITY_KEY : requested
+        if (inflight.has(key)) {
+          if (force) forceQueued.add(key)
+          return inflight.get(key)
+        }
+        if (!status.ready) {
+          patchEntry(key, { weather: undefined, loading: false, error: { notConfigured: true, message: '', missing: status.missing, code: 'MISSING_KEYS', params: { missing: status.missing } } })
+          return
+        }
+        patchEntry(key, { loading: true })
+        const promise = (async () => {
           try {
-            if (state.status === undefined || state.statusStale) { const status = await api.status(); patch({ status, statusStale: false }) }
-            const status = state.status
-            if (!status.ready && !requested) { lastFetch.clear(); patch({ weather: undefined, error: { notConfigured: true, message: '', missing: status.missing } }); return }
-            if (requested && requested !== state.city) patch({ city: requested, weather: undefined, error: undefined })
-            const key = requested ?? 'default'
-            const ttl = Math.max(1, Number(status.refreshMinutes) || 15) * 60_000
-            const weather = await api.weather(force || Date.now() - (lastFetch.get(key) ?? 0) > Math.min(ttl, 60_000), requested ?? undefined)
-            lastFetch.set(key, Date.now())
-            patch({ weather, error: undefined })
+            // Host maintains the multi-slot cache (TTL = refreshMinutes); only bypass it on explicit force.
+            const weather = await api.weather(force, isDefault ? undefined : requested, locale)
+            patchEntry(key, { weather, error: undefined, loading: false })
           } catch (error) {
-            patch({ error: { message: error.message ?? String(error), provider: error.provider } })
+            // Preserve previously loaded weather on transient refresh errors (stale-while-error).
+            patchEntry(key, {
+              loading: false,
+              error: { message: error.message ?? String(error), provider: error.provider, code: error.code, params: error.params },
+            })
           } finally {
-            patch({ loading: false })
-            inflight = null
-            if (forceQueued) { forceQueued = false; void refresh({ force: true }) }
+            if (inflight.get(key) === promise) inflight.delete(key)
+            if (forceQueued.has(key)) {
+              forceQueued.delete(key)
+              void refresh({ force: true, location: isDefault ? undefined : requested, lang: locale })
+            }
           }
         })()
-        return inflight
+        inflight.set(key, promise)
+        return promise
       }
 
       return {
         getSnapshot: () => state,
         subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener) },
         refresh,
-        invalidate: () => { lastFetch.clear(); state = { ...state, statusStale: true }; emit() },
+        invalidate: () => {
+          state = { ...state, statusStale: true, entries: {}, weather: undefined, error: undefined }
+          emit()
+        },
       }
     }
 
     const useWeather = (store) => useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
     /** Remember whether the sidebar card is compact across remounts and reloads (best effort). */
     const COMPACT_STORAGE_KEY = `${NS}:sidebar-card-compact`
+    const UNIT_STORAGE_KEY = `${NS}:temperature-unit`
     function readCompactPreference() {
       try { return typeof window !== 'undefined' && window.localStorage?.getItem(COMPACT_STORAGE_KEY) === '1' } catch { return false }
     }
     function writeCompactPreference(compact) {
       try { if (typeof window !== 'undefined') window.localStorage?.setItem(COMPACT_STORAGE_KEY, compact ? '1' : '0') } catch { /* storage unavailable */ }
     }
+    function readUnitPreference() {
+      try { return typeof window !== 'undefined' && window.localStorage?.getItem(UNIT_STORAGE_KEY) === 'f' ? 'f' : 'c' } catch { return 'c' }
+    }
+    function writeUnitPreference(unit) {
+      try { if (typeof window !== 'undefined') window.localStorage?.setItem(UNIT_STORAGE_KEY, unit === 'f' ? 'f' : 'c') } catch { /* storage unavailable */ }
+    }
     /** Shared UI state: dashboard dialog (with anchor origin), temperature unit, selected city tab, compact card. */
     function createUiStore() {
-      let state = { dialog: null, unit: 'c', city: null, compact: readCompactPreference() }
+      let state = { dialog: null, unit: readUnitPreference(), city: null, compact: readCompactPreference() }
       const listeners = new Set()
       const emit = () => { for (const listener of listeners) listener() }
       return {
@@ -327,7 +432,7 @@ window.__ModuleLoader__.load({
         subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener) },
         openDialog: (origin) => { state = { ...state, dialog: { origin } }; emit() },
         closeDialog: () => { if (state.dialog) { state = { ...state, dialog: null }; emit() } },
-        setUnit: (unit) => { state = { ...state, unit }; emit() },
+        setUnit: (unit) => { const next = unit === 'f' ? 'f' : 'c'; state = { ...state, unit: next }; writeUnitPreference(next); emit() },
         setCity: (city) => { state = { ...state, city }; emit() },
         toggleCompact: () => { const compact = !state.compact; state = { ...state, compact }; writeCompactPreference(compact); emit() },
       }
@@ -567,54 +672,101 @@ window.__ModuleLoader__.load({
       return h('svg', { viewBox: '0 0 64 64', width: size, height: size, 'aria-hidden': true, className, style: { flex: 'none' } }, content)
     }
 
-    const KIND_OF_CODE = (provider, code, text) => {
-      if (provider === 'openweather') {
-        const id = Number(code)
-        if (id >= 200 && id < 300) return 'thunder'
-        if (id >= 300 && id < 600) return 'rain'
-        if (id >= 600 && id < 700) return 'snow'
-        if (id >= 700 && id < 800) return 'fog'
-        if (id === 800) return 'sunny'
-        if (id === 801 || id === 802) return 'cloudy'
-        return 'overcast'
-      }
-      if (provider === 'seniverse') {
-        const n = Number(code)
-        if ([0, 1, 2, 3].includes(n)) return 'sunny'
-        if ([4, 5, 6, 7, 8].includes(n)) return 'cloudy'
-        if ([9, 10].includes(n)) return 'overcast'
-        if ([11, 12].includes(n)) return 'fog'
-        if (n >= 19 && n <= 24) return 'snow'
-        if (n >= 29 && n <= 32) return 'thunder'
-        if (n >= 13) return 'rain'
-        return 'cloudy'
-      }
-      if (/雪/.test(text)) return 'snow'
-      if (/雷/.test(text)) return 'thunder'
-      if (/雨/.test(text)) return 'rain'
-      if (/雾|霾|尘|沙/.test(text)) return 'fog'
-      if (/阴/.test(text)) return 'overcast'
-      if (/云/.test(text)) return 'cloudy'
-      return 'sunny'
+    const CANONICAL_KINDS = new Set(['sunny', 'clear', 'cloudy', 'overcast', 'rain', 'snow', 'thunder', 'fog'])
+    function kindFromText(text) {
+      if (!text) return 'cloudy'
+      const raw = String(text)
+      if (/雪|snow|blizzard|sleet/i.test(raw)) return 'snow'
+      if (/雷|thunder/i.test(raw)) return 'thunder'
+      if (/雨|rain|shower|drizzle/i.test(raw)) return 'rain'
+      if (/雾|霾|尘|沙|fog|mist|haze|dust|sand/i.test(raw)) return 'fog'
+      if (/阴|overcast/i.test(raw)) return 'overcast'
+      if (/云|cloud/i.test(raw)) return 'cloudy'
+      if (/晴|clear|sun/i.test(raw)) return 'sunny'
+      return 'cloudy'
     }
 
-    const providerName = (id, lang) => PROVIDERS.find((provider) => provider.id === id)?.[lang === 'zh' ? 'name' : 'nameEn'] ?? id
+    const KIND_OF_CODE = (provider, code, text) => {
+      if (typeof code === 'string' && CANONICAL_KINDS.has(code)) return code
+      const hasCode = code !== '' && code !== undefined && code !== null
+      if (provider === 'openweather' && hasCode) {
+        const id = Number(code)
+        if (Number.isFinite(id) && id > 0) {
+          if (id >= 200 && id < 300) return 'thunder'
+          if (id >= 300 && id < 600) return 'rain'
+          if (id >= 600 && id < 700) return 'snow'
+          if (id >= 700 && id < 800) return 'fog'
+          if (id === 800) return 'sunny'
+          if (id === 801 || id === 802) return 'cloudy'
+          return 'overcast'
+        }
+      }
+      if (provider === 'seniverse' && hasCode) {
+        const n = Number(code)
+        if (Number.isFinite(n)) {
+          if ([0, 1, 2, 3].includes(n)) return 'sunny'
+          if ([4, 5, 6, 7, 8].includes(n)) return 'cloudy'
+          if ([9, 10].includes(n)) return 'overcast'
+          if ([11, 12].includes(n)) return 'fog'
+          if (n >= 19 && n <= 24) return 'snow'
+          if (n >= 29 && n <= 32) return 'thunder'
+          if (n >= 13) return 'rain'
+          return 'cloudy'
+        }
+      }
+      return kindFromText(text)
+    }
+
+    const providerName = (id, lang) => PROVIDERS.find((provider) => provider.id === id)?.[normalizeLang(lang) === 'zh' ? 'name' : 'nameEn'] ?? id
     const fmtTemp = (value) => (typeof value === 'number' ? `${Math.round(value)}°` : '—')
     const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
     const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    function localIsoDate(offsetDays = 0) {
+      if (typeof Temporal !== 'undefined' && Temporal.Now?.plainDateISO) {
+        const base = Temporal.Now.plainDateISO()
+        return (offsetDays ? base.add({ days: offsetDays }) : base).toString()
+      }
+      const d = new Date()
+      d.setDate(d.getDate() + offsetDays)
+      const y = d.getFullYear()
+      const m = String(d.getMonth() + 1).padStart(2, '0')
+      const day = String(d.getDate()).padStart(2, '0')
+      return `${y}-${m}-${day}`
+    }
     function dayLabel(date, lang, t) {
       if (!date) return ''
-      const today = new Date()
-      const tomorrow = new Date(today.getTime() + 86_400_000)
-      if (date === today.toISOString().slice(0, 10)) return t('today')
-      if (date === tomorrow.toISOString().slice(0, 10)) return t('tomorrow')
-      const parsed = new Date(`${date}T00:00:00Z`)
-      return Number.isNaN(parsed.getTime()) ? date : (lang === 'zh' ? WEEKDAYS : WEEKDAYS_EN)[parsed.getUTCDay()]
+      if (date === localIsoDate(0)) return t('today')
+      if (date === localIsoDate(1)) return t('tomorrow')
+      const names = normalizeLang(lang) === 'zh' ? WEEKDAYS : WEEKDAYS_EN
+      if (typeof Temporal !== 'undefined' && Temporal.PlainDate?.from) {
+        try {
+          return names[Temporal.PlainDate.from(date).dayOfWeek % 7]
+        } catch { /* fall through */ }
+      }
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date))
+      if (!match) return date
+      const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+      return Number.isNaN(parsed.getTime()) ? date : names[parsed.getDay()]
     }
     const timeLabel = (iso) => {
       if (!iso) return ''
       const date = new Date(iso)
       return Number.isNaN(date.getTime()) ? iso : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    }
+    function formatError(error, t, lang) {
+      if (!error) return ''
+      const code = error.code
+      const params = error.params ?? {}
+      if (code) {
+        const key = code === 'HTTP_ERROR' && params.detail ? 'errors.HTTP_ERROR_DETAIL' : `errors.${code}`
+        const template = t(key)
+        if (template && template !== key) {
+          const provider = providerName(params.provider ?? error.provider ?? '', lang)
+          const fields = Array.isArray(params.missing) ? missingLabel(params.missing, t) : ''
+          return format(template, { ...params, provider, fields })
+        }
+      }
+      return error.message ?? ''
     }
 
     // ---------------------------------------------------------------------------
@@ -627,6 +779,11 @@ window.__ModuleLoader__.load({
       return unit === 'f' ? celsius * 9 / 5 + 32 : celsius
     }
     const fmtUnit = (celsius, unit) => (typeof celsius === 'number' ? `${Math.round(toUnit(celsius, unit))}°` : '—')
+    function fmtWindSpeed(kmh, unit, t) {
+      if (typeof kmh !== 'number') return '—'
+      if (unit === 'f') return format(t('speedMph'), { value: Math.round(kmh * 0.621371) })
+      return format(t('speedKmh'), { value: Math.round(kmh) })
+    }
 
     /** Compact sidebar card height (px); a configured height below this stays untouched. */
     const COMPACT_CARD_HEIGHT = 84
@@ -642,15 +799,27 @@ window.__ModuleLoader__.load({
 
     function WeatherPreview({ wide, t, lang, store, openDashboard, ui, openSettings, unit, setUnit, city, setCity }) {
       const snapshot = useWeather(store)
-      useEffect(() => { void store.refresh() }, [store])
+      useEffect(() => { void store.refresh({ lang }) }, [store, lang])
       const uiState = useUi(ui)
+      const activeUnit = unit ?? uiState.unit ?? 'c'
+      const activeSetUnit = setUnit ?? ui.setUnit
+      const activeCity = city ?? uiState.city ?? null
+      const activeSetCity = setCity ?? ui.setCity
       const dialog = uiState.dialog
       const compact = uiState.compact === true
-      const weather = snapshot.weather
-      const hours = (weather?.hourly ?? []).filter((entry) => entry.time).slice(0, 5)
+      // Sidebar card is always pinned to the configured default city (first entry).
+      const entry = readCityEntry(snapshot, null)
+      const weather = entry.weather
+      const entryError = entry.error
+      const hours = (weather?.hourly ?? []).filter((item) => item.time).slice(0, 5)
       const today = weather?.daily?.[0]
-      const kindOf = (entry) => KIND_OF_CODE(weather.provider, entry.code, entry.text)
-      const label = weather ? `${t('title')}：${weather.locationName} ${fmtUnit(weather.current.temperature, unit)} ${weather.current.text}` : `${t('title')}：${snapshot.error?.notConfigured ? t('notConfigured') : (snapshot.error ? t('error') : t('loading'))}`
+      const kindOf = (item) => KIND_OF_CODE(weather.provider, item.code, item.text)
+      const errorText = formatError(entryError, t, lang)
+      const sep = t('labelSep')
+      const baseLabel = weather
+        ? `${t('title')}${sep}${weather.locationName} ${fmtUnit(weather.current.temperature, activeUnit)} ${weather.current.text}`
+        : `${t('title')}${sep}${entryError?.notConfigured ? t('notConfigured') : (entryError ? t('error') : t('loading'))}`
+      const label = weather && entryError ? `${baseLabel} (${format(t('staleError'), { message: errorText })})` : baseLabel
       // Appearance and card size are Host settings; `auto` follows the OS scheme live.
       const systemDark = useSystemDark()
       const scheme = resolveScheme(snapshot.status?.appearance ?? 'auto', systemDark)
@@ -666,7 +835,7 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: scheme === 'dark' ? 'dshw-rail dshw-scheme-dark' : 'dshw-rail', 'data-scheme': scheme, title: label, onClick: openDashboard, 'aria-label': label },
             weather ? null : h('span', { className: 'dshw-rail-alert', 'aria-hidden': true }),
             h(WeatherIcon, { kind: weather ? kindOf(weather.current) : 'cloudy', size: 22 }),
-            weather ? h('span', { className: 'dshw-rail-temp' }, fmtUnit(weather.current.temperature, unit)) : null))
+            weather ? h('span', { className: 'dshw-rail-temp' }, fmtUnit(weather.current.temperature, activeUnit)) : null))
       }
 
       const top = weather
@@ -674,15 +843,18 @@ window.__ModuleLoader__.load({
             h(WeatherIcon, { kind: kindOf(weather.current), size: 18 }),
             h('span', { className: 'dshw-preview-place' }, weather.locationName || snapshot.status?.location || ''))
         : h('div', { className: 'dshw-preview-top', key: 'top' },
-            h(WeatherIcon, { kind: snapshot.error?.notConfigured ? 'cloudy' : 'fog', size: 18 }),
-            h('span', { className: 'dshw-preview-place' }, snapshot.error?.notConfigured ? t('notConfigured') : (snapshot.error ? t('error') : t('loading'))))
+            h(WeatherIcon, { kind: entryError?.notConfigured ? 'cloudy' : 'fog', size: 18 }),
+            h('span', { className: 'dshw-preview-place' }, entryError?.notConfigured ? t('notConfigured') : (entryError ? t('error') : t('loading'))))
 
       let body
       if (weather) {
         const high = typeof today?.high === 'number' ? today.high : weather.current.temperature
         const low = typeof today?.low === 'number' ? today.low : weather.current.temperature
-        const temp = h('div', { className: 'dshw-preview-temp', key: 'temp' }, fmtUnit(weather.current.temperature, unit))
-        const range = h('div', { className: 'dshw-preview-range', key: 'range' }, format(t('highLow'), { high: Math.round(toUnit(high, unit)), low: Math.round(toUnit(low, unit)) }))
+        const temp = h('div', { className: 'dshw-preview-temp', key: 'temp' }, fmtUnit(weather.current.temperature, activeUnit))
+        const hasRange = typeof high === 'number' && typeof low === 'number'
+        const range = hasRange
+          ? h('div', { className: 'dshw-preview-range', key: 'range' }, format(t('highLow'), { high: Math.round(toUnit(high, activeUnit)), low: Math.round(toUnit(low, activeUnit)) }))
+          : null
         body = compact
           ? [
               h('div', { className: 'dshw-preview-compact-top', key: 'top' },
@@ -697,14 +869,14 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dshw-preview-text', key: 'text' }, weather.current.text || ''),
               range,
               hours.length ? h('div', { className: 'dshw-preview-hours', key: 'hours' },
-                hours.map((entry, index) => h('div', { className: 'dshw-preview-hour', key: `${entry.time}-${index}` },
-                  h('small', null, index === 0 ? t('now') : entry.time),
-                  h(WeatherIcon, { kind: kindOf(entry), size: 16 }),
-                  h('span', null, fmtUnit(entry.temperature, unit))))) : null,
+                hours.map((item, index) => h('div', { className: 'dshw-preview-hour', key: `${item.time}-${index}` },
+                  h('small', null, index === 0 ? t('now') : item.time),
+                  h(WeatherIcon, { kind: kindOf(item), size: 16 }),
+                  h('span', null, fmtUnit(item.temperature, activeUnit))))) : null,
             ]
       } else {
-        const missing = snapshot.error?.missing ?? snapshot.status?.missing ?? []
-        const hint = snapshot.error?.notConfigured ? t('configureHint') : (snapshot.error?.message ?? '')
+        const missing = entryError?.missing ?? snapshot.status?.missing ?? []
+        const hint = entryError?.notConfigured ? t('configureHint') : errorText
         body = compact
           ? [
               top,
@@ -725,6 +897,7 @@ window.__ModuleLoader__.load({
             className: ['dshw-preview', scheme === 'dark' ? 'dshw-scheme-dark' : '', compact ? 'dshw-preview-compact' : ''].filter(Boolean).join(' '),
             style: { height: `${visibleHeight}px` },
             'data-scheme': scheme,
+            title: weather && entryError ? format(t('staleError'), { message: errorText }) : undefined,
             onClick: openDashboard,
             'aria-label': label,
           }, body),
@@ -736,7 +909,7 @@ window.__ModuleLoader__.load({
             'aria-expanded': !compact,
             onClick: () => ui.toggleCompact(),
           }, h(CardSizeIcon, { compact }))),
-        dialog ? h(DashboardDialog, { key: 'dialog', t, lang, store, origin: dialog.origin, onClose: () => ui.closeDialog(), openSettings, unit, setUnit, city, setCity }) : null)
+        dialog ? h(DashboardDialog, { key: 'dialog', t, lang, store, origin: dialog.origin, onClose: () => ui.closeDialog(), openSettings, unit: activeUnit, setUnit: activeSetUnit, city: activeCity, setCity: activeSetCity }) : null)
     }
 
     // ---------------------------------------------------------------------------
@@ -774,7 +947,17 @@ window.__ModuleLoader__.load({
 
     function DashboardView({ t, lang, store, unit, setUnit, city, setCity, openSettings, onClose }) {
       const snapshot = useWeather(store)
-      const weather = snapshot.weather
+      const cities = cityListOf(snapshot.status, snapshot.weather)
+      const defaultCity = snapshot.status?.location ?? cities[0] ?? null
+      const activeCity = city && (cities.length === 0 || cities.includes(city)) ? city : defaultCity
+      const entry = readCityEntry(snapshot, activeCity)
+      const weather = entry.weather
+      const entryError = entry.error
+      const entryLoading = entry.loading
+      useEffect(() => {
+        void store.refresh({ location: activeCity ?? undefined, lang })
+      }, [store, activeCity, lang])
+
       const current = weather?.current
       const days = weather?.daily ?? []
       const lows = days.map((day) => day.low).filter((value) => typeof value === 'number')
@@ -782,38 +965,45 @@ window.__ModuleLoader__.load({
       const min = lows.length ? Math.min(...lows) : 0
       const max = highs.length ? Math.max(...highs) : 1
       const hours = weather?.hourly ?? []
-      const refresh = () => { void store.refresh({ force: true }) }
+      const refresh = () => { void store.refresh({ force: true, location: activeCity ?? undefined, lang }) }
       const summary = weather ? weatherSummary(weather, t) : ''
+      const errorText = formatError(entryError, t, lang)
+      const sep = t('labelSep')
+      const selectCity = (name) => {
+        setCity(name)
+        void store.refresh({ location: name, lang })
+      }
 
+      const hasTodayRange = days.length > 0 && typeof days[0].high === 'number' && typeof days[0].low === 'number'
       const hero = weather ? h('div', { className: 'dshw-hero' },
         h('div', { className: 'dshw-tabs', role: 'tablist', 'aria-label': t('city') },
           cityListOf(snapshot.status, weather).map((name) => h('button', {
             key: name, type: 'button', role: 'tab', className: 'dshw-tab',
-            'aria-selected': (snapshot.city ?? snapshot.status?.location ?? weather.locationName ?? '') === name,
-            onClick: () => { setCity(name); void store.refresh({ force: true, location: name }) },
+            'aria-selected': (activeCity ?? weather.locationName ?? '') === name,
+            onClick: () => selectCity(name),
           }, name)),
           h('button', { type: 'button', className: 'dshw-hero-unit', onClick: () => setUnit(unit === 'c' ? 'f' : 'c'), title: t('unitToggle'), 'aria-label': t('unitToggle') }, unitLabel(t, unit)),
           h('button', { type: 'button', className: 'dshw-hero-config', onClick: openSettings }, '⚙ ', t('settingsNav'))),
         h('div', { className: 'dshw-hero-meta-row' },
           h('span', null, weather.observedAt ? format(t('updated'), { time: timeLabel(weather.observedAt) }) : t('justUpdated')),
-          h('span', { 'aria-hidden': true }, '·', ), h('span', null, providerName(weather.provider, lang))),
+          h('span', { 'aria-hidden': true }, '·'), h('span', null, providerName(weather.provider, lang))),
         h('div', { className: 'dshw-hero-main' },
           h('div', null,
             h('div', { className: 'dshw-hero-city' }, weather.locationName),
             h('div', { className: 'dshw-hero-deg' }, fmtUnit(current.temperature, unit)),
             h('div', { className: 'dshw-hero-cond' }, current.text || ''),
-            h('div', { className: 'dshw-hero-range' }, days.length ? format(t('highLowFull'), { high: Math.round(toUnit(days[0].high, unit)), low: Math.round(toUnit(days[0].low, unit)) }) : ''),
+            hasTodayRange ? h('div', { className: 'dshw-hero-range' }, format(t('highLowFull'), { high: Math.round(toUnit(days[0].high, unit)), low: Math.round(toUnit(days[0].low, unit)) })) : null,
             summary ? h('div', { className: 'dshw-hero-summary' }, summary) : null),
           h(WeatherIcon, { kind: KIND_OF_CODE(weather.provider, current.code, current.text), size: 132, className: 'dshw-hero-icon' }))) : null
 
       const hourly = weather ? h('div', { className: 'dshw-section' },
         h('h2', null, t('hourly')),
         hours.length
-          ? h('div', { className: 'dshw-hours' }, hours.map((entry, index) => h('div', { className: index === 0 ? 'dshw-hour dshw-hour-now' : 'dshw-hour', key: `${entry.time}-${index}` },
-              h('small', null, index === 0 ? t('now') : entry.time),
-              h(WeatherIcon, { kind: KIND_OF_CODE(weather.provider, entry.code, entry.text), size: 26, tone: 'onSurface' }),
-              h('span', null, fmtUnit(entry.temperature, unit)),
-              h('small', null, entry.text || ''))))
+          ? h('div', { className: 'dshw-hours' }, hours.map((item, index) => h('div', { className: index === 0 ? 'dshw-hour dshw-hour-now' : 'dshw-hour', key: `${item.time}-${index}` },
+              h('small', null, index === 0 ? t('now') : item.time),
+              h(WeatherIcon, { kind: KIND_OF_CODE(weather.provider, item.code, item.text), size: 26, tone: 'onSurface' }),
+              h('span', null, fmtUnit(item.temperature, unit)),
+              h('small', null, item.text || ''))))
           : h('p', { className: 'dshw-section-sub' }, t('noHourly'))) : null
 
       const daily = weather && days.length ? h('div', { className: 'dshw-section' },
@@ -821,11 +1011,11 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dshw-days' }, days.map((day) => {
           const high = typeof day.high === 'number' ? day.high : current.temperature
           const low = typeof day.low === 'number' ? day.low : current.temperature
-          const left = max > min ? ((low - min) / (max - min)) * 100 : 0
-          const width = max > min ? (Math.max(1, high - low) / (max - min)) * 100 : 100
+          const left = max > min && typeof low === 'number' ? ((low - min) / (max - min)) * 100 : 0
+          const width = max > min && typeof high === 'number' && typeof low === 'number' ? (Math.max(1, high - low) / (max - min)) * 100 : 100
           return h('div', { className: 'dshw-day', key: day.date || day.textDay },
             h('span', { className: 'dshw-day-date' }, dayLabel(day.date, lang, t)),
-            h(WeatherIcon, { kind: KIND_OF_CODE(weather.provider, '', day.textDay || day.text), size: 22, tone: 'onSurface' }),
+            h(WeatherIcon, { kind: KIND_OF_CODE(weather.provider, day.code, day.textDay || day.text), size: 22, tone: 'onSurface' }),
             h('span', { className: 'dshw-day-lo' }, fmtUnit(low, unit)),
             h('span', { className: 'dshw-day-bar', 'aria-hidden': true }, h('i', { style: { left: `${left}%`, width: `${Math.min(100 - left, width)}%` } })),
             h('span', { className: 'dshw-day-cond' }, dayCondition(day)),
@@ -845,7 +1035,7 @@ window.__ModuleLoader__.load({
             }
           : null,
         current.humidity !== undefined ? { key: 'humidity', label: t('humidity'), value: `${Math.round(current.humidity)}%` } : null,
-        current.windSpeed !== undefined ? { key: 'speed', label: t('windSpeed'), value: `${Math.round(current.windSpeed)} km/h` } : null,
+        current.windSpeed !== undefined ? { key: 'speed', label: t('windSpeed'), value: fmtWindSpeed(current.windSpeed, unit, t) } : null,
         { key: 'provider', label: t('providerLabel'), value: providerName(weather.provider, lang) },
         { key: 'updated', label: t('updatedLabel'), value: weather.observedAt ? timeLabel(weather.observedAt) : t('justUpdated') },
       ].filter(Boolean) : []
@@ -853,18 +1043,29 @@ window.__ModuleLoader__.load({
         h('h2', null, t('details')),
         h('div', { className: 'dshw-grid' }, tiles.map((tile) => h(DetailTile, { key: tile.key, label: tile.label, value: tile.value, note: tile.note })))) : null
 
-      const stale = snapshot.error && weather ? h('div', { className: 'dshw-stale', role: 'status' },
-        h('span', null, format(t('staleError'), { message: snapshot.error.message })),
+      const stale = entryError && weather ? h('div', { className: 'dshw-stale', role: 'status' },
+        h('span', null, format(t('staleError'), { message: errorText })),
         h('button', { type: 'button', className: 'dshw-btn', onClick: refresh }, t('retry'))) : null
 
+      const noticeTabs = !weather && cities.length > 1
+        ? h('div', { className: 'dshw-actions', role: 'tablist', 'aria-label': t('city') },
+            cities.map((name) => h('button', {
+              key: name, type: 'button', role: 'tab',
+              className: activeCity === name ? 'dshw-btn dshw-btn-primary' : 'dshw-btn',
+              'aria-selected': activeCity === name,
+              onClick: () => selectCity(name),
+            }, name)))
+        : null
+
       const notice = !weather ? h('div', { className: 'dshw-notice' },
-        h('h2', null, snapshot.error?.notConfigured ? t('notConfigured') : (snapshot.error ? t('error') : t('loading'))),
-        snapshot.error?.notConfigured
-          ? h('p', null, t('configureHint'), snapshot.error.missing?.length ? ` ${format(t('missingKeys'), { fields: missingLabel(snapshot.error.missing, t) })}` : '')
-          : (snapshot.error ? h('p', null, snapshot.error.message) : null),
-        snapshot.error?.notConfigured
+        noticeTabs,
+        h('h2', null, entryError?.notConfigured ? t('notConfigured') : (entryError ? t('error') : t('loading'))),
+        entryError?.notConfigured
+          ? h('p', null, t('configureHint'), entryError.missing?.length ? ` ${format(t('missingKeys'), { fields: missingLabel(entryError.missing, t) })}` : '')
+          : (entryError ? h('p', null, errorText) : null),
+        entryError?.notConfigured
           ? h('button', { type: 'button', className: 'dshw-btn dshw-btn-primary', onClick: openSettings }, t('openSettings'))
-          : (snapshot.error ? h('button', { type: 'button', className: 'dshw-btn', onClick: refresh }, t('retry')) : null)) : null
+          : (entryError ? h('button', { type: 'button', className: 'dshw-btn', onClick: refresh }, t('retry')) : null)) : null
 
       return h(React.Fragment, null,
         hero,
@@ -872,9 +1073,9 @@ window.__ModuleLoader__.load({
           stale,
           notice,
           h('div', { className: 'dshw-foot', style: { marginTop: 0, marginBottom: 4 } },
-            h('span', null, weather ? `${t('attribution')}：${weather.attribution}` : ''),
-            weather ? h('button', { type: 'button', className: 'dshw-btn', disabled: snapshot.loading, onClick: refresh, 'aria-busy': snapshot.loading },
-              h('span', { className: snapshot.loading ? 'dshw-spin' : undefined, 'aria-hidden': true }, '⟳'), t('refresh')) : null),
+            h('span', null, weather ? `${t('attribution')}${sep}${weather.attribution || providerName(weather.provider, lang)}` : ''),
+            weather ? h('button', { type: 'button', className: 'dshw-btn', disabled: entryLoading, onClick: refresh, 'aria-busy': entryLoading },
+              h('span', { className: entryLoading ? 'dshw-spin' : undefined, 'aria-hidden': true }, '⟳'), t('refresh')) : null),
           hourly,
           daily,
           details))
@@ -923,24 +1124,53 @@ window.__ModuleLoader__.load({
     }
 
     /** Main-panel entry: same dashboard inline (no scrim) so the sidebar nav row also reaches it. */
-    function WeatherPanel({ t, lang, store, openSettings, unit, setUnit, city, setCity }) {
-      const snapshot = useWeather(store)
-      useEffect(() => { void store.refresh({ force: true }) }, [store])
+    function WeatherPanel({ t, lang, store, ui, openSettings, unit, setUnit, city, setCity }) {
+      const uiState = ui ? useUi(ui) : null
+      const activeUnit = unit ?? uiState?.unit ?? 'c'
+      const activeSetUnit = setUnit ?? ui?.setUnit ?? (() => {})
+      const activeCity = city ?? uiState?.city ?? null
+      const activeSetCity = setCity ?? ui?.setCity ?? (() => {})
       return h('div', { className: 'dshw-page', role: 'region', 'aria-label': t('panel') },
         h(Styles),
         h('div', { className: 'dshw-content' },
-          h(DashboardView, { t, lang, store, unit, setUnit, city, setCity, openSettings, onClose: () => {} })))
+          h(DashboardView, { t, lang, store, unit: activeUnit, setUnit: activeSetUnit, city: activeCity, setCity: activeSetCity, openSettings, onClose: () => {} })))
     }
 
     // ---------------------------------------------------------------------------
     // Settings section
     // ---------------------------------------------------------------------------
     const SECRET_FIELDS = ['seniversePublicKey', 'seniversePrivateKey', 'amapKey', 'amapPrivateKey', 'openweatherKey']
+    const NUMERIC_LIMITS = {
+      refreshMinutes: { min: 1, max: 180, fallback: 15 },
+      cardWidth: { min: 120, max: 400, fallback: 216 },
+      cardHeight: { min: 80, max: 420, fallback: 184 },
+    }
+    function clampNumeric(raw, { min, max, fallback }) {
+      if (raw === '' || raw === null || raw === undefined) return fallback
+      const n = Number(raw)
+      if (!Number.isFinite(n)) return fallback
+      return Math.min(max, Math.max(min, Math.round(n)))
+    }
 
-    /** Mirror of the Host key rule, evaluated against the draft (typed secrets count as present). */
+    function onRadioKeyDown(items, currentId, onSelect) {
+      return (event) => {
+        const index = items.findIndex((entry) => entry.id === currentId)
+        const next = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (index + 1) % items.length
+          : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? (index + items.length - 1) % items.length
+            : event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : -1
+        if (next >= 0) {
+          event.preventDefault()
+          onSelect(items[next].id)
+          event.currentTarget.parentElement?.querySelectorAll('[role=radio]')[next]?.focus()
+        }
+      }
+    }
+
+    /** Mirror of the Host key rule, evaluated against the draft (typed secrets count as present; cleared secrets count as absent). */
     function validateDraft(draft) {
       const missing = []
-      const has = (field) => Boolean(draft.secrets[field]?.trim()) || draft.presence[field] === true
+      const has = (field) => Boolean(draft.secrets[field]?.trim()) || (draft.presence[field] === true && draft.clear[field] !== true)
+      if (typeof draft.location !== 'string' || draft.location.trim() === '') missing.push('location')
       if (draft.provider === 'seniverse') {
         if (!has('seniversePublicKey')) missing.push('seniversePublicKey')
         if (draft.seniverseApiVersion === 'v4' && !has('seniversePrivateKey')) missing.push('seniversePrivateKey')
@@ -954,25 +1184,26 @@ window.__ModuleLoader__.load({
     }
 
     function SecretField({ field, label, note, required, draft, setDraft, t }) {
-      const present = draft.presence[field] === true
-      const tag = h('span', { className: required ? `dshw-tag ${present ? 'dshw-tag-required' : 'dshw-tag-missing'}` : 'dshw-tag' }, required ? t('required') : t('optional'))
+      const stored = draft.presence[field] === true
+      const effectivePresent = Boolean(draft.secrets[field]?.trim()) || (stored && draft.clear[field] !== true)
+      const tag = h('span', { className: required ? `dshw-tag ${effectivePresent ? 'dshw-tag-required' : 'dshw-tag-missing'}` : 'dshw-tag' }, required ? t('required') : t('optional'))
       return h('div', { className: 'dshw-field' },
         h('label', { className: 'dshw-label', htmlFor: `dshw-${field}` },
           h('span', null, label),
           note ? h('small', null, note) : null,
           tag,
-          h('span', { className: 'dshw-tag dshw-tag-set' }, present ? t('set') : t('notSet'))),
+          h('span', { className: 'dshw-tag dshw-tag-set' }, stored && draft.clear[field] !== true ? t('set') : t('notSet'))),
         h('div', { className: 'dshw-input-row' },
           h('input', {
             id: `dshw-${field}`, type: 'password', className: 'dshw-input', autoComplete: 'off', spellCheck: false,
-            placeholder: present ? t('keepHint') : t('notSet'), value: draft.secrets[field] ?? '',
+            placeholder: stored && draft.clear[field] !== true ? t('keepHint') : t('notSet'), value: draft.secrets[field] ?? '',
             onChange: (event) => setDraft({ secrets: { ...draft.secrets, [field]: event.target.value }, clear: { ...draft.clear, [field]: false } }),
           }),
-          present ? h('button', { type: 'button', className: 'dshw-btn', onClick: () => setDraft({ secrets: { ...draft.secrets, [field]: '' }, clear: { ...draft.clear, [field]: true } }), title: t('clear') }, t('clear')) : null),
+          stored ? h('button', { type: 'button', className: 'dshw-btn', onClick: () => setDraft({ secrets: { ...draft.secrets, [field]: '' }, clear: { ...draft.clear, [field]: true } }), title: t('clear') }, t('clear')) : null),
         draft.clear[field] ? h('p', { style: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' } }, t('willClear')) : null)
     }
 
-    function WeatherSettings({ t, store, entryId, configForms }) {
+    function WeatherSettings({ t, lang = 'zh', store, entryId, configForms }) {
       const snapshot = useWeather(store)
       const presence = snapshot.status?.configured ?? {}
       const form = configForms?.get?.(entryId)
@@ -983,7 +1214,6 @@ window.__ModuleLoader__.load({
       const [draft, setDraftRaw] = useState(null)
       const [busy, setBusy] = useState(false)
       const [message, setMessage] = useState(null)
-      const ready = formSnapshot?.status === 'ready'
       const effective = draft ?? {
         provider: value.provider ?? 'seniverse',
         location: value.location ?? '',
@@ -1001,17 +1231,23 @@ window.__ModuleLoader__.load({
       const missing = validateDraft(effective)
       const modified = draft !== null
 
+      const commitNumeric = (field) => {
+        const limits = NUMERIC_LIMITS[field]
+        const fallback = clampNumeric(value[field], limits)
+        setDraft({ [field]: clampNumeric(effective[field], { ...limits, fallback }) })
+      }
+
       const save = useCallback(async () => {
-        if (!form) return
+        if (!form || !draft) return
         setBusy(true)
         setMessage(null)
         try {
           const fields = ['provider', 'location', 'seniverseApiVersion', 'amapSignatureEnabled', 'refreshMinutes', 'appearance', 'cardWidth', 'cardHeight']
-          const numeric = new Set(['refreshMinutes', 'cardWidth', 'cardHeight'])
           const ops = []
           for (const field of fields) {
-            const current = numeric.has(field) ? Number(value[field]) : value[field]
-            const nextValue = numeric.has(field) ? Number(draft[field]) : draft[field]
+            const limits = NUMERIC_LIMITS[field]
+            const current = limits ? Number(value[field]) : value[field]
+            const nextValue = limits ? clampNumeric(draft[field], { ...limits, fallback: clampNumeric(value[field], limits) }) : draft[field]
             if (nextValue !== current && draft[field] !== undefined) ops.push({ op: 'set', path: [field], value: nextValue })
           }
           for (const field of SECRET_FIELDS) {
@@ -1023,16 +1259,18 @@ window.__ModuleLoader__.load({
           setDraftRaw(null)
           setMessage({ kind: 'ok', text: t('saved') })
           store.invalidate()
-          await store.refresh({ force: true })
+          await store.refresh({ force: true, lang })
         } catch (error) {
           setMessage({ kind: 'error', text: format(t('saveFailed'), { reason: error.message ?? String(error) }) })
         } finally { setBusy(false) }
-      }, [form, draft, value, formSnapshot, t, store])
+      }, [form, draft, value, formSnapshot, t, store, lang])
 
       const toggle = (field, next) => setDraft({ [field]: next })
 
       const secretProps = (field) => ({ field, draft: effective, setDraft, t })
       const unavailable = !form || formSnapshot?.status === 'unavailable'
+      const previewW = clampNumeric(effective.cardWidth, NUMERIC_LIMITS.cardWidth)
+      const previewH = clampNumeric(effective.cardHeight, NUMERIC_LIMITS.cardHeight)
 
       return h('div', { className: 'dshw-settings' },
         h(Styles),
@@ -1050,25 +1288,20 @@ window.__ModuleLoader__.load({
                       key: provider.id, type: 'button', className: 'dshw-provider', role: 'radio', 'aria-checked': effective.provider === provider.id,
                       tabIndex: effective.provider === provider.id ? 0 : -1,
                       onClick: () => toggle('provider', provider.id),
-                      onKeyDown: (event) => {
-                        const index = PROVIDERS.findIndex((entry) => entry.id === provider.id)
-                        const next = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (index + 1) % PROVIDERS.length
-                          : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? (index + PROVIDERS.length - 1) % PROVIDERS.length
-                            : event.key === 'Home' ? 0 : event.key === 'End' ? PROVIDERS.length - 1 : -1
-                        if (next >= 0) {
-                          event.preventDefault()
-                          toggle('provider', PROVIDERS[next].id)
-                          event.currentTarget.parentElement?.querySelectorAll('[role=radio]')[next]?.focus()
-                        }
-                      },
-                    }, h('span', null, h('b', null, provider.name)))))),
+                      onKeyDown: onRadioKeyDown(PROVIDERS, provider.id, (id) => toggle('provider', id)),
+                    }, h('span', null, h('b', null, providerName(provider.id, lang))))))),
                 h('div', { className: 'dshw-field' },
                   h('label', { className: 'dshw-label', htmlFor: 'dshw-location' }, t('location')),
                   h('input', { id: 'dshw-location', className: 'dshw-input', value: effective.location, placeholder: t('locationPlaceholder'), onChange: (event) => toggle('location', event.target.value) }),
                   h('p', { className: 'dshw-section-sub' }, t('cityHint'))),
                 h('div', { className: 'dshw-field' },
                   h('label', { className: 'dshw-label', htmlFor: 'dshw-refresh' }, t('refreshMinutes')),
-                  h('input', { id: 'dshw-refresh', className: 'dshw-input', type: 'number', min: 1, max: 180, value: effective.refreshMinutes, onChange: (event) => { const parsed = Number(event.target.value); if (event.target.value !== '' && Number.isFinite(parsed)) toggle('refreshMinutes', Math.min(180, Math.max(1, parsed))) } })),
+                  h('input', {
+                    id: 'dshw-refresh', className: 'dshw-input', type: 'number', min: 1, max: 180,
+                    value: effective.refreshMinutes,
+                    onChange: (event) => toggle('refreshMinutes', event.target.value),
+                    onBlur: () => commitNumeric('refreshMinutes'),
+                  })),
                 h('div', { className: 'dshw-field' },
                   h('div', { className: 'dshw-label' }, t('appearance')),
                   h('div', { className: 'dshw-providers', role: 'radiogroup', 'aria-label': t('appearance') },
@@ -1076,15 +1309,26 @@ window.__ModuleLoader__.load({
                       key: mode.id, type: 'button', className: 'dshw-provider', role: 'radio', 'aria-checked': effective.appearance === mode.id,
                       tabIndex: effective.appearance === mode.id ? 0 : -1,
                       onClick: () => toggle('appearance', mode.id),
+                      onKeyDown: onRadioKeyDown(APPEARANCES, mode.id, (id) => toggle('appearance', id)),
                     }, h('span', null, h('b', null, t(mode.label)))))),
                   h('p', { className: 'dshw-section-sub' }, t('appearanceHint'))),
                 h('div', { className: 'dshw-field' },
                   h('div', { className: 'dshw-label' }, t('cardSize')),
                   h('div', { className: 'dshw-input-row' },
-                    h('input', { id: 'dshw-card-w', className: 'dshw-input', type: 'number', min: 120, max: 400, value: effective.cardWidth, 'aria-label': t('cardWidth'), onChange: (event) => { const n = Number(event.target.value); if (event.target.value !== '' && Number.isFinite(n)) toggle('cardWidth', Math.min(400, Math.max(120, n))) } }),
+                    h('input', {
+                      id: 'dshw-card-w', className: 'dshw-input', type: 'number', min: 120, max: 400,
+                      value: effective.cardWidth, 'aria-label': t('cardWidth'),
+                      onChange: (event) => toggle('cardWidth', event.target.value),
+                      onBlur: () => commitNumeric('cardWidth'),
+                    }),
                     h('span', { className: 'dshw-section-sub' }, '×'),
-                    h('input', { id: 'dshw-card-h', className: 'dshw-input', type: 'number', min: 80, max: 420, value: effective.cardHeight, 'aria-label': t('cardHeight'), onChange: (event) => { const n = Number(event.target.value); if (event.target.value !== '' && Number.isFinite(n)) toggle('cardHeight', Math.min(420, Math.max(80, n))) } })),
-                  h('p', { className: 'dshw-section-sub' }, format(t('cardSizeHint'), { w: effective.cardWidth, h: effective.cardHeight })))),
+                    h('input', {
+                      id: 'dshw-card-h', className: 'dshw-input', type: 'number', min: 80, max: 420,
+                      value: effective.cardHeight, 'aria-label': t('cardHeight'),
+                      onChange: (event) => toggle('cardHeight', event.target.value),
+                      onBlur: () => commitNumeric('cardHeight'),
+                    })),
+                  h('p', { className: 'dshw-section-sub' }, format(t('cardSizeHint'), { w: previewW, h: previewH })))),
               effective.provider === 'seniverse'
                 ? h('div', { className: 'dshw-card' },
                     h('div', { className: 'dshw-field' },
@@ -1121,14 +1365,13 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-weather: dictionaries')
-        const store = createWeatherStore()
-        const lang = () => String(ctx.locale.snapshot?.active ?? 'zh').split('-')[0]
-        const openDashboard = () => { try { ctx.layout.selectPanel(PANEL_ID) } catch { /* panel not registered yet */ } }
+        const lang = () => normalizeLang(ctx.locale.snapshot?.active ?? 'zh')
+        const store = createWeatherStore(lang)
 
         // Periodic refresh keeps the preview current without a Host push channel.
         ctx.effect(() => {
           let timer = null
-          const minutesOf = () => Math.min(60, Math.max(1, Number(store.getSnapshot().status?.refreshMinutes) || 15))
+          const minutesOf = () => Math.min(180, Math.max(1, Number(store.getSnapshot().status?.refreshMinutes) || 15))
           const schedule = () => {
             if (timer) clearInterval(timer)
             timer = setInterval(() => { void store.refresh() }, minutesOf() * 60_000)
@@ -1161,12 +1404,11 @@ window.__ModuleLoader__.load({
           if (navigation?.openBundle) navigation.openBundle(PACKAGE)
           else { try { ctx.layout.selectPanel('plugins') } catch { /* plugin manager absent */ } }
         }
-        const uiProps = () => ({ unit: ui.getSnapshot().unit, setUnit: ui.setUnit, city: ui.getSnapshot().city, setCity: ui.setCity, openSettings })
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main',
           key: PANEL_ID,
           locale: NS,
-          inject: () => ({ store, lang: lang(), ...uiProps() }),
+          inject: () => ({ store, ui, lang: lang(), openSettings }),
         }, WeatherPanel))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist',
@@ -1180,7 +1422,7 @@ window.__ModuleLoader__.load({
           id: 'dsh-weather-preview',
           order: 10,
           locale: NS,
-          inject: () => ({ store, lang: lang(), openDashboard: openFromCard, ui, ...uiProps() }),
+          inject: () => ({ store, ui, lang: lang(), openDashboard: openFromCard, openSettings }),
         }, WeatherPreview))
 
         // 天气配置页：仅三家服务商。
@@ -1190,7 +1432,7 @@ window.__ModuleLoader__.load({
           order: 120,
           label: () => t('settingsNav'),
           locale: NS,
-          inject: () => ({ store, entryId: ENTRY_ID, configForms: ctx.configForms }),
+          inject: () => ({ store, lang: lang(), entryId: ENTRY_ID, configForms: ctx.configForms }),
         }, WeatherSettings)
         ctx.slots.inject('settings.section', registerSettings)
         ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
