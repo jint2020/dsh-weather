@@ -141,11 +141,10 @@ pnpm run showcase      # 重新生成 docs/assets 下的 README 配图（需要�
 ```
 
 - `showcase` 用真实 `client.js` 组件 + React 18 渲染截图；首次运行会把 React UMD 下载到系统临时目录，可用 `CHROME=/path/to/chrome` 指定浏览器，容器环境可设 `CHROME_NO_SANDBOX=1`。
-- 发布：更新 [package.json](package.json) 的版本号并推送 `v*` 标签，再手动打包并挂到 GitHub Release（当前未使用 CI）：
+- 发布：更新 [package.json](package.json) 的版本号并推送 `v*` 标签，[Release 工作流](.github/workflows/release.yml)会自动运行 `pnpm run verify`、`pnpm run pack:dist`，并将打包产物上传到 GitHub Release：
 
 ```sh
-pnpm run pack:dist
-gh release create v0.4.1 dist/*.tgz dist/MANIFEST.txt --generate-notes
+git tag v0.4.1 && git push origin v0.4.1
 ```
 
 发布包 `tar.gz` 内包含 `index.js`、`client.js`、`lib/`、`locale/`、`docs/DETAIL.md`、`icon.svg` 等运行时文件；README 的宣传图不会打进安装包。

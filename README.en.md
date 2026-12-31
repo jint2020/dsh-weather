@@ -144,11 +144,10 @@ pnpm run showcase      # regenerate the README artwork under docs/assets (needs 
 ```
 
 - `showcase` screenshots the real `client.js` components through React 18. On first run it downloads the React UMD builds into the system temp directory. Set `CHROME=/path/to/chrome` to pick a browser, and `CHROME_NO_SANDBOX=1` in containers / sandboxed shells where Chrome cannot start its own sandbox.
-- Release: bump the version in [package.json](package.json), push a `v*` tag, then pack and attach the files to a GitHub Release manually (no CI is used at the moment):
+- Release: bump the version in [package.json](package.json) and push a `v*` tag — the [Release workflow](.github/workflows/release.yml) automatically runs `pnpm run verify`, builds the tarball with `pnpm run pack:dist`, and publishes the GitHub Release with assets:
 
 ```sh
-pnpm run pack:dist
-gh release create v0.4.1 dist/*.tgz dist/MANIFEST.txt --generate-notes
+git tag v0.4.1 && git push origin v0.4.1
 ```
 
 The release tarball contains runtime files such as `index.js`, `client.js`, `lib/`, `locale/`, `docs/DETAIL.md` and `icon.svg`; the README artwork is not shipped inside the install package.

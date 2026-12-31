@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to package and publish (e.g. v0.4.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify tag matches package.json version
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          EXPECTED="v${VERSION}"
+          if [ "${TAG}" != "${EXPECTED}" ]; then
+            echo "Tag (${TAG}) does not match package.json version (${EXPECTED})" >&2
+            exit 1
+          fi
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+
+      - name: Run checks and tests
+        run: pnpm run verify
+
+      - name: Pack release assets
+        run: pnpm run pack:dist
+
+      - name: Publish GitHub Release
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/*.tgz dist/MANIFEST.txt --clobber
+            gh release edit "${TAG}" --draft=false --title "dsh-weather ${VERSION}"
+          else
+            gh release create "${TAG}" dist/*.tgz dist/MANIFEST.txt \
+              --title "dsh-weather ${VERSION}" \
+              --generate-notes
+          fi
