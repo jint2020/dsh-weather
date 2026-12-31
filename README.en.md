@@ -148,7 +148,7 @@ pnpm run showcase      # regenerate the README artwork under docs/assets (needs 
 
 ```sh
 pnpm run pack:dist
-gh release create v0.3.0 dist/*.tgz dist/MANIFEST.txt --generate-notes
+gh release create v0.4.0 dist/*.tgz dist/MANIFEST.txt --generate-notes
 ```
 
 The release tarball contains runtime files such as `index.js`, `client.js`, `lib/`, `locale/`, `docs/DETAIL.md` and `icon.svg`; the README artwork is not shipped inside the install package.

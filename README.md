@@ -145,7 +145,7 @@ pnpm run showcase      # 重新生成 docs/assets 下的 README 配图（需要�
 
 ```sh
 pnpm run pack:dist
-gh release create v0.3.0 dist/*.tgz dist/MANIFEST.txt --generate-notes
+gh release create v0.4.0 dist/*.tgz dist/MANIFEST.txt --generate-notes
 ```
 
 发布包 `tar.gz` 内包含 `index.js`、`client.js`、`lib/`、`locale/`、`docs/DETAIL.md`、`icon.svg` 等运行时文件；README 的宣传图不会打进安装包。
